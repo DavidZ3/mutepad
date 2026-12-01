@@ -39,18 +39,19 @@ jobs:
     container: espressif/idf:v5.2
     steps:
       - uses: actions/checkout@v4
-      - name: Build
+      # One step on purpose: export.sh checks the Python env against the image's 2024
+      # constraints, so it must not be sourced again after the component manager upgrade.
+      - name: Build and merge into one image (flash at 0x0)
         shell: bash
         working-directory: firmware
         run: |
           if [ -n "$RELEASE_VERSION" ]; then export MUTEPAD_VERSION="${RELEASE_VERSION#v}"; fi
           . "$IDF_PATH/export.sh"
+          # dependencies.lock is written by component manager 2.x (lock format 2.0.0); the
+          # v5.2 image ships 1.x, which can't parse it. Match the dev machine's version.
+          python -m pip install --quiet "idf-component-manager==2.5.2"
           idf.py build
-      - name: Merge into one image (flash at 0x0)
-        shell: bash
-        working-directory: firmware/build
-        run: |
-          . "$IDF_PATH/export.sh"
+          cd build
           python -m esptool --chip esp32s3 merge_bin -o ../../mutepad-firmware.bin @flash_args
       - uses: actions/upload-artifact@v4
         with:
