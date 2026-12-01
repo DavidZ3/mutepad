@@ -568,6 +568,154 @@ static void test_pad_level_cleared_when_leaving_live(void)
     CHECK(pad.level == 0);
 }
 
+/* ---------- v3: colours, rotation, clip ---------- */
+
+static void test_proto_v3_lines(void)
+{
+    proto_parser_t p;
+    proto_event_t ev;
+    proto_init(&p);
+    CHECK(feed_ev(&p, "CL1E7B34FFFFFF\n", &ev) == PROTO_COLORS);
+    CHECK(ev.which == 'L' && ev.bg == 0x1E7B34u && ev.fg == 0xFFFFFFu);
+    CHECK(feed_ev(&p, "CXabcdef012345\r\n", &ev) == PROTO_COLORS);
+    CHECK(ev.which == 'X' && ev.bg == 0xABCDEFu && ev.fg == 0x012345u);
+    CHECK(feed_ev(&p, "O0\n", &ev) == PROTO_ROTATION && ev.value == 0);
+    CHECK(feed_ev(&p, "O3\n", &ev) == PROTO_ROTATION && ev.value == 3);
+    CHECK(feed_ev(&p, "K\n", &ev) == PROTO_CLIP);
+}
+
+static void test_proto_v3_rejects(void)
+{
+    proto_parser_t p;
+    proto_init(&p);
+    const char *bad[] = {
+        "CL1E7B34FFFFF\n",    // 11 hex digits
+        "CL1E7B34FFFFFF0\n",  // 13
+        "CQ1E7B34FFFFFF\n",   // unknown screen
+        "Cl1E7B34FFFFFF\n",   // lower-case screen letter
+        "CL1E7B3GFFFFFF\n",   // not hex
+        "CL 1E7B34FFFFFF\n",
+        "O4\n", "O\n", "O-1\n", "O01\n", "o1\n",
+        "K1\n", "k\n", "KK\n",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(feed_str(&p, bad[i]) == PROTO_UNKNOWN);
+    }
+}
+
+static void test_proto_negotiates_v3(void)
+{
+    CHECK(PROTO_VERSION == 3);
+    CHECK(proto_negotiate(3) == 3);
+    CHECK(proto_negotiate(2) == 2);
+    CHECK(proto_negotiate(9) == 3);
+    char buf[96];
+    CHECK(proto_format_hello(buf, sizeof buf, 3, "3.0.0", "ws-s3-lcd-1.28") > 0);
+    CHECK(strcmp(buf, "MUTEPAD v3 fw=3.0.0 board=ws-s3-lcd-1.28\n") == 0);
+}
+
+static void test_pad_v3_hello_keeps_press_release(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_hello(&pad, 3);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad_on_press(&pad, 100) == PAD_SEND_PRESS);
+    CHECK(pad_on_release(&pad) == PAD_SEND_RELEASE);
+}
+
+static void test_pad_default_colors_are_classic(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    CHECK(pad.bg[PAD_LIVE] == PAD_DEFAULT_BG_LIVE && pad.fg[PAD_LIVE] == PAD_DEFAULT_FG_LIVE);
+    CHECK(pad.bg[PAD_MUTED] == PAD_DEFAULT_BG_MUTED);
+    CHECK(pad.bg[PAD_NO_HOST] == PAD_DEFAULT_BG_NO_HOST);
+    CHECK(pad.bg[PAD_NO_MIC] == PAD_DEFAULT_BG_NO_MIC);
+}
+
+static void test_pad_set_colors(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad_set_colors(&pad, 'M', 0x111111, 0x222222) == false);  // not the current screen
+    CHECK(pad.bg[PAD_MUTED] == 0x111111u && pad.fg[PAD_MUTED] == 0x222222u);
+    CHECK(pad_set_colors(&pad, 'L', 0x0000FF, 0xFFFF00) == true);   // current screen: redraw
+    CHECK(pad_set_colors(&pad, 'L', 0x0000FF, 0xFFFF00) == false);  // unchanged
+    CHECK(pad_set_colors(&pad, 'X', 0x333333, 0x444444) == false);
+    CHECK(pad.bg[PAD_NO_MIC] == 0x333333u);
+    CHECK(pad_set_colors(&pad, 'N', 0x555555, 0x666666) == false);
+    CHECK(pad.bg[PAD_NO_HOST] == 0x555555u);
+    CHECK(pad_set_colors(&pad, 'Z', 1, 2) == false);
+    CHECK(pad_set_colors(&pad, 'L', 0xFF0000FF, 0x1000000) == true);  // masked to 24 bits
+    CHECK(pad.bg[PAD_LIVE] == 0x0000FFu && pad.fg[PAD_LIVE] == 0x000000u);
+}
+
+static void test_pad_rotation(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    CHECK(pad.rotation == 0);
+    CHECK(pad_set_rotation(&pad, 1) == true);
+    CHECK(pad_set_rotation(&pad, 1) == false);
+    CHECK(pad_set_rotation(&pad, 4) == false);
+    CHECK(pad_set_rotation(&pad, -1) == false);
+    CHECK(pad.rotation == 1);
+    CHECK(pad_set_rotation(&pad, 0) == true);
+}
+
+static void test_pad_clip_holds_then_expires(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad_clip_active(&pad, 0) == false);
+    CHECK(pad_on_clip(&pad, 1000) == true);   // turned on: show it
+    CHECK(pad_clip_active(&pad, 1000 + PAD_CLIP_HOLD_MS - 1) == true);
+    CHECK(pad_on_clip(&pad, 1500) == false);  // already showing: just extends
+    CHECK(pad_clip_active(&pad, 1000 + PAD_CLIP_HOLD_MS + 100) == true);
+    CHECK(pad_clip_active(&pad, 1500 + PAD_CLIP_HOLD_MS) == false);
+    CHECK(pad_on_clip(&pad, 1500 + PAD_CLIP_HOLD_MS) == true);  // a new burst shows again
+}
+
+static void test_pad_clip_only_in_live(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    CHECK(pad_on_clip(&pad, 100) == false);  // no host
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 200);
+    CHECK(pad_on_clip(&pad, 300) == false);
+    CHECK(pad_clip_active(&pad, 310) == false);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 400);
+    CHECK(pad_on_clip(&pad, 500) == true);
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 600);  // muting clears it at once
+    CHECK(pad_clip_active(&pad, 610) == false);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 700);
+    CHECK(pad_clip_active(&pad, 710) == false);    // and it doesn't come back on unmute
+}
+
+static void test_pad_clip_cleared_by_host_timeout(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_on_clip(&pad, 2900);
+    pad_tick(&pad, PAD_HOST_TIMEOUT_MS);
+    CHECK(pad.state == PAD_NO_HOST);
+    CHECK(pad_clip_active(&pad, PAD_HOST_TIMEOUT_MS + 1) == false);
+}
+
+static void test_pad_clip_across_wraparound(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0xFFFFFF00u);
+    pad_on_clip(&pad, 0xFFFFFF00u);
+    CHECK(pad_clip_active(&pad, 0xFFFFFF00u + 1000u) == true);  // wrapped past 0
+    CHECK(pad_clip_active(&pad, 0xFFFFFF00u + PAD_CLIP_HOLD_MS) == false);
+}
+
 int main(void)
 {
     test_proto_v1_lines();
@@ -615,6 +763,18 @@ int main(void)
     test_pad_timeout_clears_pending();
     test_pad_waiting_across_wraparound();
     test_pad_level_cleared_when_leaving_live();
+
+    test_proto_v3_lines();
+    test_proto_v3_rejects();
+    test_proto_negotiates_v3();
+    test_pad_v3_hello_keeps_press_release();
+    test_pad_default_colors_are_classic();
+    test_pad_set_colors();
+    test_pad_rotation();
+    test_pad_clip_holds_then_expires();
+    test_pad_clip_only_in_live();
+    test_pad_clip_cleared_by_host_timeout();
+    test_pad_clip_across_wraparound();
 
     printf("%d checks, %d failed\n", s_checks, s_failures);
     return s_failures ? 1 : 0;

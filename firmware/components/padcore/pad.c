@@ -10,11 +10,19 @@ void pad_init(pad_t *pad)
     pad->brightness[0] = PAD_DEFAULT_BL_LIVE;
     pad->brightness[1] = PAD_DEFAULT_BL_MUTED;
     pad->brightness[2] = PAD_DEFAULT_BL_NO_HOST;
+    pad->bg[PAD_NO_HOST] = PAD_DEFAULT_BG_NO_HOST;
+    pad->fg[PAD_NO_HOST] = PAD_DEFAULT_FG_NO_HOST;
+    pad->bg[PAD_LIVE] = PAD_DEFAULT_BG_LIVE;
+    pad->fg[PAD_LIVE] = PAD_DEFAULT_FG_LIVE;
+    pad->bg[PAD_MUTED] = PAD_DEFAULT_BG_MUTED;
+    pad->fg[PAD_MUTED] = PAD_DEFAULT_FG_MUTED;
+    pad->bg[PAD_NO_MIC] = PAD_DEFAULT_BG_NO_MIC;
+    pad->fg[PAD_NO_MIC] = PAD_DEFAULT_FG_NO_MIC;
 }
 
 void pad_on_hello(pad_t *pad, int version)
 {
-    pad->proto = version >= 2 ? 2 : 1;
+    pad->proto = version < 1 ? 1 : version;
     pad->press_open = false;  // never send a release the new session has no press for
 }
 
@@ -39,6 +47,7 @@ bool pad_on_host_state(pad_t *pad, pad_host_state_t host, uint32_t now_ms)
     pad->pending = false;  // the host answers every request with an S line
     if (next != PAD_LIVE) {
         pad->level = 0;
+        pad->clip_seen = false;
     }
     return changed;
 }
@@ -57,6 +66,7 @@ bool pad_tick(pad_t *pad, uint32_t now_ms)
     if ((uint32_t)(now_ms - pad->last_host_ms) >= PAD_HOST_TIMEOUT_MS) {
         pad->state = PAD_NO_HOST;
         pad->level = 0;
+        pad->clip_seen = false;
         pad->pending = false;  // NO HOST says it all
         return true;
     }
@@ -141,4 +151,60 @@ uint8_t pad_backlight(const pad_t *pad)
     default:
         return pad->brightness[2];
     }
+}
+
+static int screen_index(char which)
+{
+    switch (which) {
+    case 'L':
+        return PAD_LIVE;
+    case 'M':
+        return PAD_MUTED;
+    case 'N':
+        return PAD_NO_HOST;
+    case 'X':
+        return PAD_NO_MIC;
+    default:
+        return -1;
+    }
+}
+
+bool pad_set_colors(pad_t *pad, char which, uint32_t bg, uint32_t fg)
+{
+    const int i = screen_index(which);
+    if (i < 0) {
+        return false;
+    }
+    bg &= 0xFFFFFFu;
+    fg &= 0xFFFFFFu;
+    const bool changed = pad->bg[i] != bg || pad->fg[i] != fg;
+    pad->bg[i] = bg;
+    pad->fg[i] = fg;
+    return changed && i == (int)pad->state;
+}
+
+bool pad_set_rotation(pad_t *pad, int rotation)
+{
+    if (rotation < 0 || rotation > 3 || rotation == pad->rotation) {
+        return false;
+    }
+    pad->rotation = rotation;
+    return true;
+}
+
+bool pad_clip_active(const pad_t *pad, uint32_t now_ms)
+{
+    // signed difference: "until" is still in the future (wraparound-safe)
+    return pad->state == PAD_LIVE && pad->clip_seen && (int32_t)(pad->clip_until_ms - now_ms) > 0;
+}
+
+bool pad_on_clip(pad_t *pad, uint32_t now_ms)
+{
+    if (pad->state != PAD_LIVE) {
+        return false;
+    }
+    const bool was_active = pad_clip_active(pad, now_ms);
+    pad->clip_seen = true;
+    pad->clip_until_ms = now_ms + PAD_CLIP_HOLD_MS;
+    return !was_active;
 }
