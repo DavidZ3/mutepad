@@ -62,12 +62,17 @@ jobs:
   daemon:
     name: Daemon build and tests
     runs-on: windows-latest
+    needs: firmware  # the exe bundles the matching firmware for "Update pad firmware"
     defaults:
       run:
         shell: pwsh
         working-directory: daemon
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: daemon/src/MutePad/firmware
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"

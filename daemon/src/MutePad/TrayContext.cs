@@ -24,6 +24,11 @@ internal sealed class TrayContext : ApplicationContext
     private volatile PadOptions _options;        // read by the session on the worker thread
     private readonly ToolStripMenuItem _modeMenu;
     private readonly ToolStripMenuItem _brightnessMenu;
+    private readonly ToolStripMenuItem _updateMenu;
+    private PadStatus? _status;   // UI thread
+    private bool _updating;       // UI thread
+    private byte[]? _bundled;     // loaded on first use
+    private bool _bundledLoaded;
 
     private static readonly int[] BrightnessSteps = { 5, 10, 20, 30, 40, 60, 80, 100 };
 
@@ -42,6 +47,9 @@ internal sealed class TrayContext : ApplicationContext
         _brightnessMenu = new ToolStripMenuItem("Pad brightness");
         _brightnessMenu.DropDownItems.Add("(loading)");
         _brightnessMenu.DropDownOpening += (_, _) => FillBrightnessMenu();
+        _updateMenu = new ToolStripMenuItem("Update pad firmware");
+        _updateMenu.DropDownItems.Add("(loading)");
+        _updateMenu.DropDownOpening += (_, _) => FillUpdateMenu();
         _autostartItem = new ToolStripMenuItem("Start with Windows", null, OnToggleAutostart)
         {
             Checked = IsAutostartEnabled(),
@@ -52,6 +60,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_micMenu);
         menu.Items.Add(_modeMenu);
         menu.Items.Add(_brightnessMenu);
+        menu.Items.Add(_updateMenu);
         menu.Items.Add(_autostartItem);
         menu.Items.Add("Quit", null, (_, _) => Quit());
 
@@ -100,15 +109,23 @@ internal sealed class TrayContext : ApplicationContext
 
     private void Show(PadStatus s)
     {
+        _status = s;
+        if (_updating)
+        {
+            return;  // the update's progress owns the tray text until it finishes
+        }
         string mic = s.Mic switch
         {
             MicState.Muted => "Muted",
             MicState.Live => "Live",
             _ => s.MicName is null ? "No microphone" : "Microphone not connected",
         };
-        string board = s.Link != PadLinkState.Connected
-            ? "pad not found"
-            : s.Pad?.Firmware is string fw ? $"pad on {s.Port}, fw {fw}" : $"pad on {s.Port}, fw 1.x";
+        string board = s.Link switch
+        {
+            PadLinkState.Connected => s.Pad?.Firmware is string fw ? $"pad on {s.Port}, fw {fw}" : $"pad on {s.Port}, fw 1.x",
+            PadLinkState.Busy => "updating pad",
+            _ => "pad not found",
+        };
 
         Color color = s.Mic switch
         {
@@ -123,6 +140,124 @@ internal sealed class TrayContext : ApplicationContext
         string text = $"MutePad: {mic}, {board}";
         _tray.Text = text.Length > 127 ? text[..127] : text;
         _statusItem.Text = s.MicName is null ? $"{mic} | {board}" : $"{mic} ({s.MicName}) | {board}";
+    }
+
+    // ---------- pad firmware update ----------
+
+    private void FillUpdateMenu()
+    {
+        _updateMenu.DropDownItems.Clear();
+        if (!_bundledLoaded)
+        {
+            _bundled = PadUpdater.LoadBundled();
+            _bundledLoaded = true;
+        }
+        string? padFw = _status?.Pad?.Firmware;
+        if (_bundled is byte[] bundled)
+        {
+            string label = $"Install bundled firmware {PadUpdater.AppVersion}";
+            if (padFw == PadUpdater.AppVersion)
+            {
+                label += " (already on the pad)";
+            }
+            _updateMenu.DropDownItems.Add(new ToolStripMenuItem(label, null,
+                (_, _) => StartUpdate(bundled, $"bundled {PadUpdater.AppVersion}"))
+            {
+                Enabled = !_updating,
+            });
+        }
+        _updateMenu.DropDownItems.Add(new ToolStripMenuItem("From file...", null, (_, _) => UpdateFromFile())
+        {
+            Enabled = !_updating,
+        });
+    }
+
+    private void UpdateFromFile()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Choose MutePad firmware",
+            Filter = "MutePad firmware (mutepad-firmware*.bin)|mutepad-firmware*.bin|All .bin files (*.bin)|*.bin",
+        };
+        if (dlg.ShowDialog() != DialogResult.OK)
+        {
+            return;
+        }
+        byte[] image;
+        try
+        {
+            image = File.ReadAllBytes(dlg.FileName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"Couldn't read the file:\n{ex.Message}", "MutePad", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        StartUpdate(image, Path.GetFileName(dlg.FileName));
+    }
+
+    private async void StartUpdate(byte[] image, string source)
+    {
+        if (_updating)
+        {
+            return;
+        }
+        try
+        {
+            EspImage.ValidateMergedEsp32S3(image);
+            if (PadUpdater.RefuseReason(_status?.Port, _status?.Pad) is string reason)
+            {
+                throw new EspFlashException(reason);
+            }
+        }
+        catch (EspFlashException ex)
+        {
+            MessageBox.Show(ex.Message, "MutePad: can't update the pad", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        string current = _status?.Pad?.Firmware ?? (_status?.Pad?.Version == 1 ? "1.x" : "unknown");
+        var answer = MessageBox.Show(
+            $"Update the pad's firmware?\n\n" +
+            $"Pad now: {current}\nNew: {source} ({image.Length / 1024} KB)\n\n" +
+            "The pad restarts into its bootloader for about half a minute. Don't unplug it until " +
+            "the tray says it's done. If anything goes wrong, run the update again: the bootloader " +
+            "itself can't be damaged.",
+            "MutePad", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+        if (answer != DialogResult.OK)
+        {
+            return;
+        }
+
+        _updating = true;
+        _tray.ShowBalloonTip(3000, "MutePad", "Updating the pad's firmware. Don't unplug it.", ToolTipIcon.Info);
+        var progress = new Progress<double>(p =>
+        {
+            _tray.Text = $"MutePad: updating pad {p:P0}";
+            _statusItem.Text = $"Updating pad firmware: {p:P0}";
+        });
+        try
+        {
+            await _runner.RunExclusiveAsync((port, pad) => PadUpdater.Flash(port, pad, image, progress));
+            _tray.ShowBalloonTip(4000, "MutePad", "Pad updated. It reconnects in a few seconds.", ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write($"pad update failed: {ex.GetType().Name}: {ex.Message}");
+            MessageBox.Show(
+                $"The update didn't finish:\n{ex.Message}\n\n" +
+                "Run the update again; the pad's bootloader can't be damaged. If the pad shows " +
+                "nothing, unplug it and plug it back in first.",
+                "MutePad: pad update failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _updating = false;
+            if (_status is PadStatus s)
+            {
+                Show(s);
+            }
+        }
     }
 
     private void FillMicMenu()

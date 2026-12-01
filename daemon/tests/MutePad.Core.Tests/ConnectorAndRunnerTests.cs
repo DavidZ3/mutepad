@@ -215,6 +215,115 @@ public class PadRunnerTests
     }
 
     [Fact]
+    public async Task Exclusive_job_gets_the_closed_port_then_the_runner_reconnects()
+    {
+        var clock = new FakeClock();
+        var mic = new FakeMic();
+        var finder = new FakeFinder();
+        finder.Ports.Add("COM7");
+        var transports = new List<FakeTransport>();
+        var factory = new FakeFactory(port =>
+        {
+            var t = new FakeTransport(clock, port) { PadVersion = 2, Firmware = "2.0.0" };
+            transports.Add(t);
+            return t;
+        });
+        var runner = new PadRunner(new PadConnector(finder, factory, clock), () => mic);
+        using var cts = new CancellationTokenSource();
+        var statuses = new List<PadStatus>();
+        Task<string>? job = null;
+        bool portWasClosedDuringJob = false;
+        runner.StatusChanged += s =>
+        {
+            statuses.Add(s);
+            if (s.Link == PadLinkState.Connected && job is null)
+            {
+                job = runner.RunExclusiveAsync((port, pad) =>
+                {
+                    portWasClosedDuringJob = transports[0].Disposed;
+                    return $"{port} {pad?.Firmware}";
+                });
+            }
+            else if (s.Link == PadLinkState.Connected && transports.Count == 2)
+            {
+                cts.Cancel();
+            }
+        };
+
+        var thread = new Thread(() => runner.Run(cts.Token));
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "runner did not stop");
+
+        Assert.NotNull(job);
+        Assert.Equal("COM7 2.0.0", await job!);
+        Assert.True(portWasClosedDuringJob);
+        Assert.Contains(statuses, s => s.Link == PadLinkState.Busy);
+        Assert.Equal(2, transports.Count);  // reconnected after the job
+    }
+
+    [Fact]
+    public async Task Exclusive_job_exception_reaches_the_caller_and_the_runner_carries_on()
+    {
+        var clock = new FakeClock();
+        var finder = new FakeFinder();
+        finder.Ports.Add("COM7");
+        int opens = 0;
+        var factory = new FakeFactory(port =>
+        {
+            opens++;
+            return new FakeTransport(clock, port) { PadVersion = 2 };
+        });
+        var runner = new PadRunner(new PadConnector(finder, factory, clock), () => new FakeMic());
+        using var cts = new CancellationTokenSource();
+        Task<int>? job = null;
+        runner.StatusChanged += s =>
+        {
+            if (s.Link == PadLinkState.Connected && job is null)
+            {
+                job = runner.RunExclusiveAsync<int>((_, _) => throw new EspFlashException("boom"));
+            }
+            else if (s.Link == PadLinkState.Connected && opens == 2)
+            {
+                cts.Cancel();
+            }
+        };
+        var thread = new Thread(() => runner.Run(cts.Token));
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAsync<EspFlashException>(() => job!);
+        Assert.Equal(2, opens);
+    }
+
+    [Fact]
+    public void Second_exclusive_job_while_one_is_pending_is_refused()
+    {
+        var runner = new PadRunner(
+            new PadConnector(new FakeFinder(), new FakeFactory(_ => throw new IOException()), new FakeClock()),
+            () => new FakeMic());
+        Task<int> first = runner.RunExclusiveAsync((_, _) => 1);
+        Task<int> second = runner.RunExclusiveAsync((_, _) => 2);
+        Assert.True(second.IsFaulted);
+        Assert.IsType<InvalidOperationException>(second.Exception!.InnerException);
+        Assert.False(first.IsCompleted);  // runner not started yet
+    }
+
+    [Fact]
+    public async Task Job_requested_while_no_pad_was_ever_found_gets_no_port()
+    {
+        var runner = new PadRunner(
+            new PadConnector(new FakeFinder(), new FakeFactory(_ => throw new IOException()), new FakeClock()),
+            () => new FakeMic());
+        using var cts = new CancellationTokenSource();
+        var thread = new Thread(() => runner.Run(cts.Token));
+        thread.Start();
+        Task<string> job = runner.RunExclusiveAsync((port, _) => port ?? "none");
+        Assert.Same(job, await Task.WhenAny(job, Task.Delay(5000)));  // ran while searching
+        Assert.Equal("none", await job);
+        cts.Cancel();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
     public void Disposes_microphone_when_stopped()
     {
         var mic = new DisposableMic();

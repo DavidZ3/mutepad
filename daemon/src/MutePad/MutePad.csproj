@@ -19,6 +19,12 @@
     <Version>2.0.0-dev</Version>
   </PropertyGroup>
 
+  <!-- CI drops the matching merged firmware image here so "Update pad firmware" works
+       without a file. Local builds without it simply don't offer the bundled option. -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)firmware\mutepad-firmware.bin')">
+    <EmbeddedResource Include="firmware\mutepad-firmware.bin" LogicalName="MutePad.firmware.bin" />
+  </ItemGroup>
+
   <!-- dotnet publish -c Release: one framework-dependent exe (needs the .NET 8 Desktop Runtime) -->
   <PropertyGroup>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

@@ -11,6 +11,8 @@ firmware/test/host/build/
 # .NET
 daemon/**/bin/
 daemon/**/obj/
+# CI drops the firmware image here to bundle it into the exe
+daemon/src/MutePad/firmware/
 *.user
 .vs/
 publish/
