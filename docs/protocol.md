@@ -11,7 +11,7 @@ Two rules hold in every version:
 2. **Unknown lines are ignored** by both sides. This is what lets a newer side add messages
    without breaking an older one.
 
-Version 1 is what shipped in MutePad 1.0. Version 2 is planned for MutePad 2.0.
+Version 1 shipped in MutePad 1.0. Version 2 shipped in MutePad 2.0.
 
 ---
 

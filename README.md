@@ -1,59 +1,89 @@
-# mutepad
+# MutePad
 
-A desk mute button for a USB mic. A Waveshare ESP32-S3-Touch-LCD-1.28 acts as the button and the indicator, and a Windows tray daemon owns the actual mute state.
+A desk mute button and always-correct mute indicator for a Windows PC. A Waveshare
+ESP32-S3-Touch-LCD-1.28 (a 1.28" round touchscreen) is the button and the display; a small tray
+app owns the real Windows mute state.
 
-- Tap the screen and the daemon toggles mute on the Windows capture device.
-- The screen always shows the real OS mute state, even when you mute from Zoom, Teams or the taskbar.
-- If the host goes quiet for about 3 s, the screen shows NO HOST so it never shows a misleading colour.
+- **Tap to mute.** Tap the pad to mute or unmute your mic in Windows, so it works with every app.
+  Or switch to **hold to talk** (push-to-talk) in the tray.
+- **Never wrong.** The pad shows what Windows reports, including mutes from Teams, Zoom or the
+  taskbar, within milliseconds. If the PC goes away it shows NO HOST; if the chosen mic is
+  unplugged it shows NO MIC and names it.
+- **Live level ring** around the edge while you're live, so you can see you're being heard.
+- **Tap feedback:** a flash on every touch, and a spinner if the PC hasn't answered yet.
+- **Tray settings:** which mic to control, press mode, brightness per state, start with Windows.
+- **Update the pad from the tray.** The app bundles matching firmware and flashes it over USB.
 
-## Layout
+## Install
 
-- `firmware/`: ESP-IDF + LVGL firmware for the board
-- `daemon/`: C# / .NET 8 tray app (NAudio for Core Audio, System.IO.Ports for serial)
+1. Install the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64).
+2. Download `MutePad-<version>.msi` from [Releases](https://github.com/DavidZ3/mutepad/releases)
+   and run it. It installs for your user only (no admin rights), adds a Start Menu shortcut,
+   starts MutePad, and starts it with Windows.
+3. Plug in the pad. Right-click the tray dot:
+   - **Microphone**: pick the mic to control (default: the Windows default communications mic).
+   - **Update pad firmware**: install the firmware bundled with this version. A new pad, or one
+     still on 1.0 firmware, needs this once.
+
+Tray dot colours: red muted, green live, grey pad not found, orange no microphone.
+Settings and a diagnostic log are in `%LOCALAPPDATA%\MutePad\`.
+
+To flash a pad without the tray app, use the release's `mutepad-firmware-<version>.bin` (a full
+image for offset 0x0): `python -m esptool --chip esp32s3 -p COM7 write_flash 0x0 mutepad-firmware-<version>.bin`.
 
 ## Hardware
 
-Waveshare ESP32-S3-Touch-LCD-1.28: ESP32-S3R2, 1.28" round 240x240 GC9A01 (SPI), CST816S touch (I2C), CH343P USB-serial.
-Build with ESP-IDF v5.2: `idf.py build flash` from `firmware/`.
+Waveshare ESP32-S3-Touch-LCD-1.28: ESP32-S3R2 (2 MB quad PSRAM, unused), 16 MB flash,
+GC9A01 240x240 round display (SPI), CST816S touch (I2C), CH343P USB-serial. Powered and
+connected over USB-C.
 
-Screens: LIVE (dim green), MUTED (bright red, mic with slash), NO HOST (amber).
+## Repository
 
-Tests for the protocol and state logic run on the PC: `firmware/test/host/run.ps1` (needs gcc).
-`firmware/tools/fake_host.py` stands in for the daemon to test the board over serial.
+| Path | What |
+|---|---|
+| `firmware/` | ESP-IDF v5.2 + LVGL 8.3 firmware |
+| `firmware/components/padcore/` | Protocol parser and pad state logic in plain C, unit-tested on the PC |
+| `daemon/src/MutePad.Core/` | Protocol, session, reconnect, level meter and ROM bootloader client; no Windows APIs |
+| `daemon/src/MutePad/` | The tray app: Core Audio (NAudio), serial, WMI port lookup |
+| `daemon/installer/` | Per-user MSI (WiX 5) |
+| `packaging/winget/` | Generates winget manifests for a release MSI |
+| `docs/protocol.md` | The serial protocol, v1 (MutePad 1.0) and v2 (2.0) |
 
-## Daemon
+### Firmware
 
-A tray app (needs the .NET 8 Desktop Runtime). It finds the board by its CH343 USB ID, confirms
-it with the `HELLO` handshake, pushes the mute state, and reconnects after unplugging or sleep.
+```powershell
+cd firmware
+idf.py build flash          # ESP-IDF v5.2
+./test/host/run.ps1         # padcore unit tests (gcc)
+```
+
+`firmware/tools/fake_host.py` stands in for the tray app to test a pad over serial.
+
+### Tray app
 
 ```powershell
 cd daemon
 dotnet test tests/MutePad.Core.Tests
 dotnet publish src/MutePad -c Release -o publish
+dotnet tool restore
+dotnet wix extension add -g WixToolset.Util.wixext/5.0.2
+dotnet wix build installer/MutePad.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=2.0.0 -d ExePath=publish/MutePad.exe -o publish/MutePad.msi
 ```
 
-Copy `publish\MutePad.exe` somewhere permanent (for example `%LOCALAPPDATA%\Programs\MutePad`) and run it.
-Then right-click the tray dot:
-
-- **Microphone**: pick the capture device to control. The default is the Windows default
-  communications mic. A chosen mic that is unplugged shows as NO MIC on the pad (NO HOST with
-  1.0 firmware) and is never swapped for another.
-- **Start with Windows**: adds or removes a per-user Run entry for the exe's current location.
-
-Tray dot colours: red muted, green live, grey pad not found, orange no microphone.
-Settings and a diagnostic log are in `%LOCALAPPDATA%\MutePad\`.
+A local build bundles pad firmware only if `daemon/src/MutePad/firmware/mutepad-firmware.bin`
+exists (CI puts it there).
 
 ## Protocol
 
-Line-based ASCII over the board's CH343 USB-serial at 115200 baud, readable in any serial
-terminal. See [docs/protocol.md](docs/protocol.md) for v1 (MutePad 1.0) and v2 (2.0), and how
-each version stays compatible with the other.
+Line-based ASCII over the CH343 USB-serial at 115200 baud, readable in any serial terminal. See
+[docs/protocol.md](docs/protocol.md). A 2.0 tray app works with 1.0 firmware and the other way
+round; only the 2.0 + 2.0 pair gets the new features.
 
 ## CI and releases
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and PR:
-the firmware logic tests (gcc), the firmware build (ESP-IDF v5.2 container), and the daemon build
-and tests (Windows). The firmware image and daemon exe are kept as run artifacts.
+padcore tests (gcc on Linux), the firmware build (ESP-IDF v5.2 container), and the tray app's
+tests, build and MSI (Windows, with the firmware bundled in).
 
 To release, push a tag:
 
@@ -62,5 +92,7 @@ git tag -a v2.0.0 -m "MutePad 2.0.0"
 git push origin v2.0.0
 ```
 
-CI builds both with version `2.0.0` and creates a **draft** release with `MutePad.exe`,
-`mutepad-firmware-2.0.0.bin` and `SHA256SUMS.txt`. Write the notes, then publish it.
+CI builds everything as `2.0.0` and creates a **draft** release with `MutePad-2.0.0.msi`,
+`MutePad.exe`, `mutepad-firmware-2.0.0.bin` and `SHA256SUMS.txt`. Write the notes, then publish.
+Then `packaging/winget/New-WingetManifest.ps1 -Version 2.0.0 -Msi MutePad-2.0.0.msi` writes the
+winget manifests for that MSI.

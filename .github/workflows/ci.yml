@@ -1,8 +1,8 @@
 name: CI
 
 # Every push and PR: host tests for the firmware logic, the firmware build, and the
-# daemon build + tests. A pushed v* tag also creates a *draft* GitHub release with the
-# daemon exe, the merged firmware image and checksums; write the notes and publish it.
+# daemon build + tests + MSI. A pushed v* tag also creates a *draft* GitHub release with the
+# MSI, the daemon exe, the merged firmware image and checksums; write the notes and publish it.
 
 on:
   push:
@@ -84,10 +84,21 @@ jobs:
           if ($env:RELEASE_VERSION) { $publishArgs += "-p:Version=$($env:RELEASE_VERSION.TrimStart('v'))" }
           dotnet @publishArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Installer (per-user MSI)
+        run: |
+          dotnet tool restore
+          dotnet wix extension add -g WixToolset.Util.wixext/5.0.2
+          # MSI versions are numeric: "v2.1.0-rc1" -> "2.1.0"; untagged builds get 0.0.1
+          $msiVersion = if ($env:RELEASE_VERSION) { ($env:RELEASE_VERSION.TrimStart('v') -split '-')[0] } else { '0.0.1' }
+          dotnet wix build installer/MutePad.wxs -ext WixToolset.Util.wixext -arch x64 `
+            -d Version=$msiVersion -d ExePath=publish/MutePad.exe -o publish/MutePad.msi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: daemon
-          path: daemon/publish/MutePad.exe
+          path: |
+            daemon/publish/MutePad.exe
+            daemon/publish/MutePad.msi
           if-no-files-found: error
 
   release:
@@ -108,7 +119,8 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           mv mutepad-firmware.bin "mutepad-firmware-${version}.bin"
-          sha256sum MutePad.exe "mutepad-firmware-${version}.bin" > SHA256SUMS.txt
+          mv MutePad.msi "MutePad-${version}.msi"
+          sha256sum "MutePad-${version}.msi" MutePad.exe "mutepad-firmware-${version}.bin" > SHA256SUMS.txt
           {
             echo "Draft created by CI from \`${GITHUB_SHA::7}\`. Write the release notes, then publish."
             echo
@@ -129,4 +141,4 @@ jobs:
             --verify-tag \
             --title "MutePad ${version}" \
             --notes-file notes.md \
-            MutePad.exe "mutepad-firmware-${version}.bin" SHA256SUMS.txt
+            "MutePad-${version}.msi" MutePad.exe "mutepad-firmware-${version}.bin" SHA256SUMS.txt

@@ -1,0 +1,78 @@
+<!--
+  Per-user MSI for the MutePad tray daemon (no admin rights needed).
+
+  Installs MutePad.exe to %LOCALAPPDATA%\Programs\MutePad, adds a Start Menu shortcut and a
+  per-user "start at login" entry, closes a running MutePad before upgrading and starts it
+  after installing. Uninstall removes all of it (settings and the log in
+  %LOCALAPPDATA%\MutePad are left alone).
+
+  Build (from daemon/):
+    dotnet tool restore
+    dotnet wix extension add -g WixToolset.Util.wixext/5.0.2
+    dotnet wix build installer/MutePad.wxs -ext WixToolset.Util.wixext -arch x64 ^
+      -d Version=2.0.0 -d ExePath=publish/MutePad.exe -o publish/MutePad-2.0.0.msi
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="MutePad"
+           Manufacturer="MutePad"
+           Version="$(Version)"
+           UpgradeCode="CCFB0BFC-936F-4BA5-87B1-F4241968E85B"
+           Scope="perUser"
+           Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of MutePad is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/DavidZ3/mutepad" />
+
+    <!-- A running MutePad holds MutePad.exe open; end it before files are replaced. It has no
+         unsaved state (settings are written on change), so terminating it is safe. -->
+    <util:CloseApplication Id="CloseMutePad" Target="MutePad.exe" CloseMessage="yes"
+                           TerminateProcess="1" Timeout="3" RebootPrompt="no" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="MutePad" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="MutePadFiles">
+      <!-- Per-user components use an HKCU value as their key path (MSI rule ICE38). -->
+      <!-- Fixed GUID: a file plus a registry key path can't use an auto-generated one. Never change it. -->
+      <Component Id="MainExe" Directory="INSTALLFOLDER" Guid="65B6112F-F76D-40A1-8D18-3AF0BF1CD2FC">
+        <File Id="MutePadExe" Source="$(ExePath)" Name="MutePad.exe" KeyPath="no" />
+        <RegistryValue Root="HKCU" Key="Software\MutePad\Install" Name="Exe" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+        <Shortcut Id="MutePadShortcut" Name="MutePad" Description="USB mic mute pad"
+                  Target="[INSTALLFOLDER]MutePad.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\MutePad\Install" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <!-- Same value the tray's "Start with Windows" item reads and writes. -->
+      <Component Id="Autostart" Directory="INSTALLFOLDER">
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="MutePad"
+                       Type="string" Value="&quot;[INSTALLFOLDER]MutePad.exe&quot;" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="MutePad">
+      <ComponentGroupRef Id="MutePadFiles" />
+    </Feature>
+
+    <!-- Start the tray app once installation is done (not on uninstall). Launch through the
+         shell (WixShellExec): started directly as a child of msiexec, the app hangs before
+         its tray icon appears. -->
+    <Property Id="WixShellExecTarget" Value="[#MutePadExe]" />
+    <CustomAction Id="LaunchMutePad" DllEntry="WixShellExec" Impersonate="yes" Return="ignore"
+                  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchMutePad" After="InstallFinalize" Condition="NOT REMOVE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>
