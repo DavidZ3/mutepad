@@ -2,7 +2,10 @@
 firmware/**/build/
 firmware/**/managed_components/
 firmware/**/sdkconfig.old
+# generated from sdkconfig.defaults by set-target / build
+firmware/sdkconfig
 firmware/**/dependencies.lock.bak
+*.log
 
 # .NET
 daemon/**/bin/
@@ -10,6 +13,13 @@ daemon/**/obj/
 *.user
 .vs/
 publish/
+
+# AI / agent notes: local only, not part of the project
+docs/handoff.md
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.claude/
 
 # Editors / OS
 .vscode/

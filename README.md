@@ -1,6 +1,6 @@
 # mutepad
 
-A desk mute button for a USB mic. A Waveshare ESP32-S3-Touch-LCD-2.8C acts as the button and the indicator, and a Windows tray daemon owns the actual mute state.
+A desk mute button for a USB mic. A Waveshare ESP32-S3-Touch-LCD-1.28 acts as the button and the indicator, and a Windows tray daemon owns the actual mute state.
 
 - Tap the screen and the daemon toggles mute on the Windows capture device.
 - The screen always shows the real OS mute state, even when you mute from Zoom, Teams or the taskbar.
@@ -10,6 +10,11 @@ A desk mute button for a USB mic. A Waveshare ESP32-S3-Touch-LCD-2.8C acts as th
 
 - `firmware/`: ESP-IDF + LVGL firmware for the board
 - `daemon/`: C# / .NET 8 tray app (NAudio for Core Audio, System.IO.Ports for serial)
+
+## Hardware
+
+Waveshare ESP32-S3-Touch-LCD-1.28: ESP32-S3R2, 1.28" round 240x240 GC9A01 (SPI), CST816S touch (I2C), CH343P USB-serial.
+Build with ESP-IDF v5.2: `idf.py build flash` from `firmware/`.
 
 ## Protocol
 
