@@ -68,7 +68,7 @@ internal sealed class FakeTransport : IPadTransport
         }
     }
 
-    public string? ReadLine(int timeoutMs)
+    public string? ReadLine(int timeoutMs, WaitHandle? wake = null)
     {
         _reads++;
         if (FailOnRead == _reads)
@@ -79,9 +79,17 @@ internal sealed class FakeTransport : IPadTransport
         {
             return _incoming.Dequeue();
         }
+        if (wake is not null && wake.WaitOne(0))
+        {
+            WokenReads++;
+            return null;  // woken before the timeout: no time passes
+        }
         _clock.Advance(timeoutMs);
         return null;
     }
+
+    /// <summary>Reads that returned early because the wake handle was signalled.</summary>
+    public int WokenReads { get; private set; }
 
     public void DiscardInput()
     {
@@ -112,6 +120,17 @@ internal sealed class FakeMic : IMicrophone
             IsMuted = muted;
         }
     }
+
+    public event Action? Changed;
+
+    /// <summary>Simulate a mute change made elsewhere (Teams, Windows settings) and its callback.</summary>
+    public void ChangeElsewhere(bool? muted)
+    {
+        IsMuted = muted;
+        Changed?.Invoke();
+    }
+
+    public int ChangedSubscribers => Changed?.GetInvocationList().Length ?? 0;
 }
 
 internal sealed class FakeFinder : IPortFinder

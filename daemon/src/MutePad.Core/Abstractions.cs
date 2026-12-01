@@ -18,8 +18,11 @@ public interface IPadTransport : IDisposable
 
     void WriteLine(string line);
 
-    /// <summary>Next line without its terminator, or null if none arrived within the timeout.</summary>
-    string? ReadLine(int timeoutMs);
+    /// <summary>
+    /// Next line without its terminator, or null if none arrived within the timeout or
+    /// <paramref name="wake"/> was signalled first (a mic change, a reconnect request, ...).
+    /// </summary>
+    string? ReadLine(int timeoutMs, WaitHandle? wake = null);
 
     void DiscardInput();
 }
@@ -49,4 +52,10 @@ public interface IMicrophone
     /// e.g. for a chosen mic that is unplugged, so the pad can show which mic is missing.
     /// </summary>
     string? DeviceName { get; }
+
+    /// <summary>
+    /// Raised (on any thread) when the mute state or the device may have changed. Listeners
+    /// should only signal; the state is read back on the runner thread.
+    /// </summary>
+    event Action? Changed;
 }

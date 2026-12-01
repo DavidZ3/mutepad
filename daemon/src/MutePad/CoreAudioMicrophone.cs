@@ -10,8 +10,11 @@ namespace MutePad;
 /// is null) the default *communications* capture endpoint. The endpoint is re-resolved
 /// whenever Windows reports a device change or the target changes. A chosen device that is
 /// missing or disabled counts as no device, so the pad never silently controls another mic.
-/// Create and use it on one MTA thread (the runner thread); <see cref="TargetId"/> may be
-/// set from any thread.
+///
+/// <see cref="Changed"/> fires from Core Audio's own threads on any mute/volume change of the
+/// endpoint and on device changes, so the daemon reacts at once instead of polling.
+/// Create and use it on one MTA thread (the runner thread); <see cref="TargetId"/> and
+/// <see cref="Invalidate"/> may be called from any thread.
 /// </summary>
 internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, IDisposable
 {
@@ -30,6 +33,8 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
         _enumerator.RegisterEndpointNotificationCallback(this);
     }
 
+    public event Action? Changed;
+
     /// <summary>Endpoint ID to control, or null for the Windows default communications mic.</summary>
     public string? TargetId
     {
@@ -37,8 +42,15 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
         set
         {
             _targetId = value;
-            _stale = true;
+            Invalidate();
         }
+    }
+
+    /// <summary>Re-resolve the endpoint on next use (e.g. after resume) and wake listeners.</summary>
+    public void Invalidate()
+    {
+        _stale = true;
+        Changed?.Invoke();
     }
 
     /// <summary>Active capture endpoints as (ID, friendly name). Usable from any thread.</summary>
@@ -114,9 +126,7 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
             if (_stale)
             {
                 _stale = false;
-                _device?.Dispose();
-                _device = null;
-                _name = null;
+                ReleaseDevice();
                 try
                 {
                     string? target = _targetId;
@@ -141,15 +151,39 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
                             d.Dispose();
                         }
                     }
+                    if (_device is not null)
+                    {
+                        // fires on Core Audio's thread for mute and volume changes on this endpoint
+                        _device.AudioEndpointVolume.OnVolumeNotification += OnVolumeNotification;
+                    }
                 }
                 catch (COMException)
                 {
-                    _device = null;  // unknown ID (device uninstalled) or transient failure
+                    ReleaseDevice();  // unknown ID (device uninstalled) or transient failure
                 }
             }
             return _device;
         }
     }
+
+    private void ReleaseDevice()
+    {
+        if (_device is not null)
+        {
+            try
+            {
+                _device.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification;
+            }
+            catch (COMException)
+            {
+            }
+            _device.Dispose();
+            _device = null;
+        }
+        _name = null;
+    }
+
+    private void OnVolumeNotification(AudioVolumeNotificationData data) => Changed?.Invoke();
 
     private static string? TryGetName(MMDevice d)
     {
@@ -163,20 +197,20 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
         }
     }
 
-    // IMMNotificationClient: called on Core Audio threads; only flag for re-resolve.
+    // IMMNotificationClient: called on Core Audio threads; flag for re-resolve and wake.
     public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
     {
         if (flow == Flow)
         {
-            _stale = true;
+            Invalidate();
         }
     }
 
-    public void OnDeviceStateChanged(string deviceId, DeviceState newState) => _stale = true;
+    public void OnDeviceStateChanged(string deviceId, DeviceState newState) => Invalidate();
 
-    public void OnDeviceAdded(string pwstrDeviceId) => _stale = true;
+    public void OnDeviceAdded(string pwstrDeviceId) => Invalidate();
 
-    public void OnDeviceRemoved(string deviceId) => _stale = true;
+    public void OnDeviceRemoved(string deviceId) => Invalidate();
 
     public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key)
     {
@@ -191,7 +225,7 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
         catch (COMException)
         {
         }
-        _device?.Dispose();
+        ReleaseDevice();
         _enumerator.Dispose();
     }
 }

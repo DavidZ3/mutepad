@@ -20,6 +20,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly Settings _settings = Settings.Load();
     private readonly ToolStripMenuItem _micMenu;
     private volatile CoreAudioMicrophone? _mic;  // created on the worker thread
+    private readonly PadRunner _runner;
 
     public TrayContext()
     {
@@ -48,7 +49,7 @@ internal sealed class TrayContext : ApplicationContext
             Visible = true,
         };
 
-        var runner = new PadRunner(
+        var runner = _runner = new PadRunner(
             new PadConnector(new WmiPortFinder(), new SerialTransportFactory(), new SystemClock()),
             () => _mic = new CoreAudioMicrophone(_settings.DeviceId));
         runner.StatusChanged += s =>
@@ -66,6 +67,21 @@ internal sealed class TrayContext : ApplicationContext
         };
         _worker.SetApartmentState(ApartmentState.MTA);  // Core Audio COM objects live here
         _worker.Start();
+
+        // Sleep can leave an open COM port handle and Core Audio endpoints stale without any
+        // error, so rebuild both around suspend and resume instead of waiting for a failure.
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+    }
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode is not (PowerModes.Suspend or PowerModes.Resume))
+        {
+            return;
+        }
+        AppLog.Write($"power: {e.Mode}");
+        _mic?.Invalidate();
+        _runner.RequestReconnect(e.Mode.ToString().ToLowerInvariant());
     }
 
     private void Show(PadStatus s)
@@ -194,6 +210,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;  // static event: must unhook
             _tray.Dispose();
             foreach (var icon in _icons.Values)
             {

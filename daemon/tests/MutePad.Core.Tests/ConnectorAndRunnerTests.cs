@@ -113,6 +113,108 @@ public class PadRunnerTests
     }
 
     [Fact]
+    public void Reconnect_request_ends_the_session_and_connects_again()
+    {
+        // what sleep/resume does: drop a link that may look healthy and build a fresh one
+        var clock = new FakeClock();
+        var mic = new FakeMic();
+        var finder = new FakeFinder();
+        finder.Ports.Add("COM7");
+        var transports = new List<FakeTransport>();
+        var factory = new FakeFactory(port =>
+        {
+            var t = new FakeTransport(clock, port) { PadVersion = 2 };
+            transports.Add(t);
+            return t;
+        });
+
+        var runner = new PadRunner(new PadConnector(finder, factory, clock), () => mic);
+        var losses = new List<Exception>();
+        using var cts = new CancellationTokenSource();
+        int connects = 0;
+        runner.LinkLost += losses.Add;
+        runner.StatusChanged += s =>
+        {
+            if (s.Link != PadLinkState.Connected)
+            {
+                return;
+            }
+            if (++connects == 1)
+            {
+                runner.RequestReconnect("resume");
+            }
+            else
+            {
+                cts.Cancel();
+            }
+        };
+
+        var thread = new Thread(() => runner.Run(cts.Token));
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "runner did not stop");
+
+        Assert.Equal(2, transports.Count);
+        Assert.True(transports[0].Disposed);
+        var loss = Assert.Single(losses);
+        Assert.IsType<ReconnectRequestedException>(loss);
+        Assert.Contains("resume", loss.Message);
+    }
+
+    [Fact]
+    public void Reconnect_request_while_searching_cuts_the_retry_wait_short()
+    {
+        var finder = new FakeFinder();  // no pad at first
+        int searches = 0;
+        var factory = new FakeFactory(_ => throw new IOException());
+        var countingFinder = new CountingFinder(finder, () => searches++);
+        var runner = new PadRunner(new PadConnector(countingFinder, factory, new FakeClock()), () => new FakeMic());
+        using var cts = new CancellationTokenSource();
+
+        var thread = new Thread(() => runner.Run(cts.Token));
+        thread.Start();
+        SpinWait.SpinUntil(() => searches >= 1, TimeSpan.FromSeconds(5));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        runner.RequestReconnect("resume");
+        Assert.True(SpinWait.SpinUntil(() => searches >= 2, TimeSpan.FromSeconds(5)));
+        sw.Stop();
+        cts.Cancel();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(5)));
+        Assert.True(sw.ElapsedMilliseconds < PadRunner.RetryMs / 2, $"second search took {sw.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void Mic_change_event_wakes_a_waiting_pump()
+    {
+        var clock = new FakeClock();
+        var mic = new FakeMic();
+        var finder = new FakeFinder();
+        finder.Ports.Add("COM7");
+        var board = new FakeTransport(clock, "COM7") { PadVersion = 2 };
+        var runner = new PadRunner(new PadConnector(finder, new FakeFactory(_ => board), clock), () => mic);
+        using var cts = new CancellationTokenSource();
+        bool changed = false;
+        runner.StatusChanged += s =>
+        {
+            if (s.Link == PadLinkState.Connected && s.Mic == MicState.Live && !changed)
+            {
+                changed = true;
+                mic.ChangeElsewhere(true);  // e.g. muted in Teams; raises Changed
+            }
+            else if (s.Mic == MicState.Muted)
+            {
+                cts.Cancel();
+            }
+        };
+
+        var thread = new Thread(() => runner.Run(cts.Token));
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "runner did not stop");
+        Assert.True(board.WokenReads >= 1);
+        Assert.Equal("S1", board.States.Last());
+        Assert.Equal(0, mic.ChangedSubscribers);  // unsubscribed when the runner stopped
+    }
+
+    [Fact]
     public void Disposes_microphone_when_stopped()
     {
         var mic = new DisposableMic();
@@ -125,6 +227,40 @@ public class PadRunnerTests
         Assert.True(mic.Disposed);
     }
 
+    [Fact]
+    public void Cancellation_stops_a_runner_that_is_waiting_to_retry()
+    {
+        var runner = new PadRunner(
+            new PadConnector(new FakeFinder(), new FakeFactory(_ => throw new IOException()), new FakeClock()),
+            () => new FakeMic());
+        using var cts = new CancellationTokenSource();
+        var thread = new Thread(() => runner.Run(cts.Token));
+        thread.Start();
+        Thread.Sleep(100);  // now inside the 2 s retry wait
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        cts.Cancel();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(5)));
+        Assert.True(sw.ElapsedMilliseconds < 400, $"stop took {sw.ElapsedMilliseconds} ms");
+    }
+
+    private sealed class CountingFinder : IPortFinder
+    {
+        private readonly IPortFinder _inner;
+        private readonly Action _onSearch;
+
+        public CountingFinder(IPortFinder inner, Action onSearch)
+        {
+            _inner = inner;
+            _onSearch = onSearch;
+        }
+
+        public IReadOnlyList<string> FindCandidates()
+        {
+            _onSearch();
+            return _inner.FindCandidates();
+        }
+    }
+
     private sealed class DisposableMic : IMicrophone, IDisposable
     {
         public bool? IsMuted => false;
@@ -133,6 +269,12 @@ public class PadRunnerTests
 
         public void SetMuted(bool muted)
         {
+        }
+
+        public event Action? Changed
+        {
+            add { }
+            remove { }
         }
 
         public void Dispose() => Disposed = true;

@@ -110,13 +110,13 @@ public sealed class PadSession
 
     /// <summary>
     /// One loop iteration: bring the pad up to date, wait up to <paramref name="readTimeoutMs"/>
-    /// for a line from it and act on it, then bring it up to date again.
-    /// Throws if the link is lost or the pad restarted.
+    /// for a line from it (or until <paramref name="wake"/> is signalled) and act on it, then
+    /// bring it up to date again. Throws if the link is lost or the pad restarted.
     /// </summary>
-    public void Pump(int readTimeoutMs)
+    public void Pump(int readTimeoutMs, WaitHandle? wake = null)
     {
         SyncPad(forceState: false);  // first call sends B, N, S right after the handshake
-        string? line = _transport.ReadLine(readTimeoutMs);
+        string? line = _transport.ReadLine(readTimeoutMs, wake);
         if (line is not null)
         {
             HandleLine(line.Trim());

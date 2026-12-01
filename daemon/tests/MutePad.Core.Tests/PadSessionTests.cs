@@ -192,7 +192,7 @@ public class PadSessionTests
             }
         }
 
-        public string? ReadLine(int timeoutMs)
+        public string? ReadLine(int timeoutMs, WaitHandle? wake = null)
         {
             if (_incoming.Count > 0)
             {

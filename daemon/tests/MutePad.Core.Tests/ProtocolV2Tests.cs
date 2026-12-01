@@ -204,6 +204,19 @@ public class PadSessionV2Tests
     }
 
     [Fact]
+    public void Woken_pump_pushes_a_mute_change_without_waiting_for_the_timeout()
+    {
+        Connect();
+        _session.Pump(500);
+        using var wake = new ManualResetEvent(true);  // a mic change event already fired
+        long before = _clock.NowMs;
+        _mic.IsMuted = true;
+        _session.Pump(500, wake);
+        Assert.Equal(before, _clock.NowMs);
+        Assert.Equal("S1", _board.States.Last());
+    }
+
+    [Fact]
     public void Second_handshake_resends_everything()
     {
         Connect();
@@ -377,7 +390,7 @@ public class HandshakeEdgeTests
             }
         }
 
-        public string? ReadLine(int timeoutMs)
+        public string? ReadLine(int timeoutMs, WaitHandle? wake = null)
         {
             if (_incoming.Count > 0)
             {
@@ -413,7 +426,7 @@ public class HandshakeEdgeTests
             }
         }
 
-        public string? ReadLine(int timeoutMs)
+        public string? ReadLine(int timeoutMs, WaitHandle? wake = null)
         {
             if (_incoming.Count > 0)
             {
