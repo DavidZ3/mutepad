@@ -179,7 +179,41 @@ and resets the pad. After that it runs a fresh handshake to confirm the new `fw`
 - New host → pad lines are sent only to pads whose handshake reported a high enough version.
 - New pad → host lines are sent only after a handshake at a high enough version.
 - Existing lines never change meaning; replace them with new ones instead.
-- `C` is reserved for colour settings.
+
+---
+
+## Version 3 (MutePad 3.0, in development)
+
+Version 3 adds colour themes, screen rotation and a clip indicator. Everything in versions 1
+and 2 still works unchanged, and the compatibility rules are the same as for version 2: the host
+sends `HELLO 3`, a v3 pad replies `MUTEPAD v3 fw=... board=...`, a v2 pad replies
+`MUTEPAD v2 ...` (the lower of the two versions), and a v1 pad ignores it (the host then falls
+back as in version 2). New lines are sent only to v3 pads.
+
+**After a v3 handshake** the host sends, in this order: `B` lines, `C` lines, `O`, `N`, `S`. Then
+it streams `L` (and `K` when clipping) and keeps the 1 s `S` heartbeat.
+
+### Host → pad (v3)
+
+| Line | Example | Meaning |
+|---|---|---|
+| `C<state><bg><fg>` | `CL1E7B34FFFFFF` | Colours for one screen: `L` live, `M` muted, `N` no host, `X` no mic. `bg` and `fg` are 6 hex digits (RRGGBB, upper or lower case). |
+| `O<rot>` | `O1` | Screen rotation in quarter turns clockwise, `0` to `3`. |
+| `K` | `K` | The mic clipped (peak at or above -0.1 dBFS) just now. |
+
+**`C`: colours.** A theme is just four `C` lines; the theme names live on the host. The pad
+keeps colours in RAM, like brightness, and uses its built-in colours until it receives a `C`
+line for that screen. The NO HOST colours take effect when the host goes away, using the last
+values received. `fg` colours the icon, the words, the level ring and the flashes.
+
+**`O`: rotation.** The whole screen rotates, and touch is remapped so taps still land where they
+look. Because the screen is round, rotation only changes which way is up (useful when the pad is
+mounted on its side or upside down). The host sends `O` after the handshake and when the user
+changes it.
+
+**`K`: clip.** The host checks each level sample's raw peak and sends `K` when it is at or above
+-0.1 dBFS, at most once every 250 ms while clipping continues. The pad shows a clip warning for
+1.5 s after the last `K`, in LIVE only. `K` is not a heartbeat.
 
 ---
 
