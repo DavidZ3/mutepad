@@ -124,10 +124,10 @@ public class PadSessionV3Tests
     [Fact]
     public void Clip_uses_the_raw_peak_threshold()
     {
-        _mic.PeakLevel = 0.98f;  // about -0.18 dBFS: loud, not clipping
         var (board, session) = Connect(3);
-        for (int i = 0; i < 10; i++)
+        foreach (float p in new[] { 0.98f, 0.95f, 0.97f, 0.93f, 0.96f, 0.94f })
         {
+            _mic.PeakLevel = p;  // up to about -0.18 dBFS: loud speech, not clipping
             session.Pump(500);
         }
         Assert.DoesNotContain("K", board.Written);
@@ -140,10 +140,10 @@ public class PadSessionV3Tests
     public void Clip_threshold_follows_a_software_mic_level()
     {
         _mic.PeakGain = 0.5f;     // Windows scales the input by half before the meter
-        _mic.PeakLevel = 0.48f;   // loud, but under the scaled full scale
         var (board, session) = Connect(3);
-        for (int i = 0; i < 10; i++)
+        foreach (float p in new[] { 0.48f, 0.45f, 0.47f, 0.44f, 0.46f, 0.43f })
         {
+            _mic.PeakLevel = p;   // loud speech, under the scaled full scale
             session.Pump(500);
         }
         Assert.DoesNotContain("K", board.Written);
@@ -170,6 +170,40 @@ public class PadSessionV3Tests
         _mic.PeakGain = 4f;  // a boost above 0 dB: the meter still tops out at full scale
         session.Pump(500);
         Assert.Equal(new[] { "G100", "G90", "G100" }, Lines(board, 'G'));
+    }
+
+    [Fact]
+    public void A_codec_that_clips_below_full_scale_is_learned()
+    {
+        // The tested USB codec at 55 %: +0.38 dB of software gain, clipping at a meter
+        // reading of 0.7337 (about -2.7 dBFS), far under the 0 dBFS threshold
+        _mic.PeakGain = 1.0442f;
+        var (board, session) = Connect(3);
+        _mic.PeakLevel = 0.55f;  // speech
+        session.Pump(500);
+        _mic.PeakLevel = 0.7337f;  // clipping
+        session.Pump(500);
+        session.Pump(500);
+        Assert.DoesNotContain("K", board.Written);  // two hits: could still be speech
+        session.Pump(500);
+        Assert.Contains("K", board.Written);
+        Assert.Equal("G96", Lines(board, 'G').Last());  // the bar tops out at -2.7 dBFS
+    }
+
+    [Fact]
+    public void A_new_mic_forgets_the_learned_clipping_point()
+    {
+        var (board, session) = Connect(3);
+        _mic.PeakLevel = 0.7f;
+        for (int i = 0; i < 4; i++)
+        {
+            session.Pump(500);
+        }
+        Assert.Equal("G95", Lines(board, 'G').Last());
+        _mic.DeviceName = "Other Mic";
+        _mic.PeakLevel = 0.1f;
+        session.Pump(500);
+        Assert.Equal("G100", Lines(board, 'G').Last());
     }
 
     [Fact]

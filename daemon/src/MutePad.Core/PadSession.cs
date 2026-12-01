@@ -164,10 +164,11 @@ public sealed class PadSession
             _transport.WriteLine(Protocol.Level(level));
             _lastLevel = level;
         }
-        float ceiling = CeilingPeak();
+        float gain = _mic.PeakGain;
+        float ceiling = TopPeak(peak, gain);
         if (IsV3)
         {
-            // v3: mark where the bar tops out (the mic level), when that changes
+            // v3: mark where the bar tops out, when that changes
             int ceilingLevel = LevelMeter.ToLevel(ceiling);
             if (ceilingLevel != _lastCeiling)
             {
@@ -176,7 +177,7 @@ public sealed class PadSession
             }
         }
         // v3: flag clipping at the input, rate-limited while it continues
-        if (IsV3 && IsClipping(peak, ceiling) && (_lastClipMs is null || now - _lastClipMs >= Protocol.ClipIntervalMs))
+        if (IsV3 && IsClipping(peak, gain, ceiling) && (_lastClipMs is null || now - _lastClipMs >= Protocol.ClipIntervalMs))
         {
             _transport.WriteLine(Protocol.Clip);
             _lastClipMs = now;
@@ -195,15 +196,32 @@ public sealed class PadSession
 
     private long? _lastClipMs;
     private int _lastCeiling = -1;
+    private readonly InputCeiling _inputCeiling = new();
+    private string? _ceilingDevice;  // the mic _inputCeiling was learned on
 
-    // The meter reads after any software mic level, so a full-scale input reads as the gain
-    // (e.g. about 0.3 at a 54 % slider), not as 1. The meter itself stops at 1.
-    private float CeilingPeak() => Math.Clamp(_mic.PeakGain, 0f, 1f);
+    // The highest meter reading the input can produce: its clipping point (learned, see
+    // InputCeiling) times any software mic level, which Windows applies before the meter.
+    // The meter itself stops at 1. Feeds the learning with this reading first, so the
+    // reading that confirms a ceiling already counts as clipping.
+    private float TopPeak(float peak, float gain)
+    {
+        string? device = _mic.DeviceName;
+        if (device != _ceilingDevice)
+        {
+            _inputCeiling.Reset();  // another mic clips somewhere else
+            _ceilingDevice = device;
+        }
+        if (gain >= Protocol.ClipMinGain && peak < Protocol.MeterClamp)
+        {
+            _inputCeiling.Observe(peak / gain);
+        }
+        return Math.Clamp(_inputCeiling.Value * gain, 0f, 1f);
+    }
 
-    // Clipping = the peak within -0.1 dB of the ceiling. Below the gain floor the signal is
-    // too attenuated to tell clipping from loud speech, so don't flag it.
-    private static bool IsClipping(float peak, float ceiling) =>
-        peak > 0f && ceiling >= Protocol.ClipMinGain && peak >= Protocol.ClipPeak * ceiling;
+    // Clipping = the peak within -0.1 dB of the top. Below the gain floor the signal is too
+    // attenuated to tell clipping from loud speech, so don't flag it.
+    private static bool IsClipping(float peak, float gain, float top) =>
+        peak > 0f && gain >= Protocol.ClipMinGain && peak >= Protocol.ClipPeak * top;
 
     private bool IsV3 => Info is { Version: >= 3 };
 

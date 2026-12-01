@@ -213,16 +213,26 @@ look. Because the screen is round, rotation only changes which way is up (useful
 mounted on its side or upside down). The host sends `O` after the handshake and when the user
 changes it.
 
-**`K`: clip.** The host checks each level sample's raw peak and sends `K` when the input is at or
-above -0.1 dBFS, at most once every 250 ms while clipping continues. When Windows applies the mic
-level in software, the peak meter reads after that gain, so the threshold is scaled by it (at a
-50 % gain a clipping input reads about 0.5). Below -40 dB of software gain the host doesn't send `K`. The pad shows a clip warning for
-1.5 s after the last `K`, in LIVE only. `K` is not a heartbeat.
+**`K`: clip.** The host sends `K` when the mic's input is clipping, at most once every 250 ms
+while it continues. The pad shows a clip warning for 1.5 s after the last `K`, in LIVE only. `K`
+is not a heartbeat.
 
-**`G`: mic level marker.** When Windows applies the mic level in software, the loudest input
-(full scale) shows on the ring at that gain, so the bar can't pass it. The host sends that
+How the host decides (host-side only; the pad just shows what it's told):
+
+- The peak meter reads after any software mic level (the Windows slider, for mics without a
+  hardware volume control), so the input's loudest reading is its clipping point times that
+  gain, and the meter itself stops at 1.
+- Many USB codecs clip in their analog stage below digital full scale (one tested at about
+  -3 dBFS). The host learns that point per mic: clipped readings repeat the same top value,
+  while speech peaks scatter, so a top pre-gain reading (at least -12 dBFS) hit three times
+  within 0.03 dB becomes the clipping point. Until then it is taken as full scale.
+- `K` is sent when a reading is within 0.1 dB of that top. Below -40 dB of software gain the
+  host doesn't send `K`.
+
+**`G`: mic level marker.** The top described under `K` (the input's clipping point times any
+software mic level) is as far as the bar can go. The host sends that
 position, on the same scale as `L`, while it streams `L` and whenever it changes; the pad draws
-a faint tick on the ring there, in LIVE only. `100` (no software gain to show) hides it. The pad
+a faint tick on the ring there, in LIVE only. `100` (the bar can reach full scale) hides it. The pad
 forgets the marker on each `HELLO`, so a host that never sends `G` shows none.
 
 ---
