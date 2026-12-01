@@ -153,23 +153,23 @@ public class PadSessionV3Tests
     }
 
     [Fact]
-    public void Mic_level_marker_is_sent_in_LIVE_and_when_the_level_changes()
+    public void Mic_level_marker_follows_the_mic_level_slider()
     {
-        _mic.PeakGain = 1f;
+        _mic.VolumePercent = 100;
         var (board, session) = Connect(3);
         session.Pump(500);
-        Assert.Equal(new[] { "G100" }, Lines(board, 'G'));  // full gain: nothing to mark
+        Assert.Equal(new[] { "G100" }, Lines(board, 'G'));
 
-        _mic.PeakGain = 0.5f;  // -6 dB on a -60..0 dB ring = 90
+        _mic.VolumePercent = 54;
         for (int i = 0; i < 4; i++)
         {
             session.Pump(500);
         }
-        Assert.Equal(new[] { "G100", "G90" }, Lines(board, 'G'));
+        Assert.Equal(new[] { "G100", "G54" }, Lines(board, 'G'));  // once per change
 
-        _mic.PeakGain = 4f;  // a boost above 0 dB: the meter still tops out at full scale
+        _mic.VolumePercent = null;  // unreadable: keep the last marker
         session.Pump(500);
-        Assert.Equal(new[] { "G100", "G90", "G100" }, Lines(board, 'G'));
+        Assert.Equal(new[] { "G100", "G54" }, Lines(board, 'G'));
     }
 
     [Fact]
@@ -187,7 +187,6 @@ public class PadSessionV3Tests
         Assert.DoesNotContain("K", board.Written);  // two hits: could still be speech
         session.Pump(500);
         Assert.Contains("K", board.Written);
-        Assert.Equal("G96", Lines(board, 'G').Last());  // the bar tops out at -2.7 dBFS
     }
 
     [Fact]
@@ -199,17 +198,18 @@ public class PadSessionV3Tests
         {
             session.Pump(500);
         }
-        Assert.Equal("G95", Lines(board, 'G').Last());
+        Assert.Contains("K", board.Written);  // learned: 0.7 is this mic's clipping point
+        board.Written.Clear();
         _mic.DeviceName = "Other Mic";
-        _mic.PeakLevel = 0.1f;
+        _clock.Advance(1000);
         session.Pump(500);
-        Assert.Equal("G100", Lines(board, 'G').Last());
+        Assert.DoesNotContain("K", board.Written);  // the other mic isn't known to clip there
     }
 
     [Fact]
     public void Mic_level_marker_is_v3_only()
     {
-        _mic.PeakGain = 0.5f;
+        _mic.VolumePercent = 54;
         var (board, session) = Connect(2);
         for (int i = 0; i < 4; i++)
         {

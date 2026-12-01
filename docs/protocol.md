@@ -201,7 +201,7 @@ heartbeat.
 | `C<state><bg><fg>` | `CL1E7B34FFFFFF` | Colours for one screen: `L` live, `M` muted, `N` no host, `X` no mic. `bg` and `fg` are 6 hex digits (RRGGBB, upper or lower case). |
 | `O<rot>` | `O1` | Screen rotation in quarter turns clockwise, `0` to `3`. |
 | `K` | `K` | The mic clipped (peak at or above -0.1 dBFS) just now. |
-| `G<0-100>` | `G72` | Mic level marker: the ring level the input tops out at. `100` hides it. |
+| `G<0-100>` | `G54` | Mic level marker: the Windows mic level slider, in %. |
 
 **`C`: colours.** A theme is just four `C` lines; the theme names live on the host. The pad
 keeps colours in RAM, like brightness, and uses its built-in colours until it receives a `C`
@@ -229,11 +229,11 @@ How the host decides (host-side only; the pad just shows what it's told):
 - `K` is sent when a reading is within 0.1 dB of that top. Below -40 dB of software gain the
   host doesn't send `K`.
 
-**`G`: mic level marker.** The top described under `K` (the input's clipping point times any
-software mic level) is as far as the bar can go. The host sends that
-position, on the same scale as `L`, while it streams `L` and whenever it changes; the pad draws
-a faint tick on the ring there, in LIVE only. `100` (the bar can reach full scale) hides it. The pad
-forgets the marker on each `HELLO`, so a host that never sends `G` shows none.
+**`G`: mic level marker.** The Windows mic level slider for the controlled mic, 0 to 100 %. The
+host sends it while it streams `L` and whenever it changes. The pad draws a faint tick on the ring
+at that fraction of a turn, clockwise from 12 o'clock (`G54` is just past half way, `G100` is at
+the top), in LIVE only. It is a separate scale from `L`'s dBFS. The pad forgets the marker on
+each `HELLO`, so a host that never sends `G` shows none.
 
 ---
 

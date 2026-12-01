@@ -22,7 +22,8 @@ app owns the real Windows mute state.
   on its side or upside down.
 - **Clip indicator:** a CLIP warning and a yellow level ring when your mic clips, held for
   1.5 s. It works at any Windows mic level, and it learns mics that clip below full scale.
-- **Mic level marker:** a faint tick on the level ring where your mic level caps the bar.
+- **Mic level marker:** a faint tick on the level ring showing your Windows mic level (54 %
+  sits just past half way round).
 
 These need protocol v3 (both the tray app and the pad on 3.0); see `docs/protocol.md`.
 

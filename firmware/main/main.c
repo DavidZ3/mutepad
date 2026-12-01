@@ -131,7 +131,7 @@ static void handle_message(const proto_event_t *ev)
     case PROTO_HELLO: {
         const int version = proto_negotiate(ev->value);
         pad_on_hello(&s_pad, version);
-        ui_set_ceiling(s_pad.ceiling);  // the new session sends its own G, if any
+        ui_set_marker(s_pad.marker);  // the new session sends its own G, if any
         char reply[96];
         if (proto_format_hello(reply, sizeof reply, version, fw_version(), BOARD_ID) > 0) {
             link_send(reply);
@@ -161,9 +161,9 @@ static void handle_message(const proto_event_t *ev)
             board_set_rotation(s_pad.rotation);
         }
         break;
-    case PROTO_CEILING:
-        if (pad_set_ceiling(&s_pad, ev->value)) {
-            ui_set_ceiling(s_pad.ceiling);
+    case PROTO_MARKER:
+        if (pad_set_marker(&s_pad, ev->value)) {
+            ui_set_marker(s_pad.marker);
         }
         break;
     case PROTO_CLIP:

@@ -69,7 +69,7 @@ typedef struct {
     uint32_t bg[PAD_STATE_COUNT];  // per-screen colours, indexed by pad_state_t
     uint32_t fg[PAD_STATE_COUNT];
     int rotation;              // quarter turns clockwise, 0..3
-    int ceiling;               // 0..100, highest level the mic can reach; 100 = no marker
+    int marker;                // Windows mic level 0..100 % shown on the ring; -1 = none
     bool clip_seen;
     uint32_t clip_until_ms;
 } pad_t;
@@ -118,10 +118,11 @@ bool pad_set_colors(pad_t *pad, char which, uint32_t bg, uint32_t fg);
 // O line (v3): quarter turns clockwise, 0..3. Returns true if it changed.
 bool pad_set_rotation(pad_t *pad, int rotation);
 
-// G line (v3): the level ring position the mic's input tops out at (its software mic level).
-// Reset to 100 (no marker) by pad_init and each HELLO.
+// G line (v3): the Windows mic level (0..100 %), marked on the ring at that fraction of a
+// turn. Returns true if it changed; out-of-range values are ignored. Reset to -1 (no
+// marker) by pad_init and each HELLO.
 // Returns true if it changed; out-of-range values are ignored.
-bool pad_set_ceiling(pad_t *pad, int ceiling);
+bool pad_set_marker(pad_t *pad, int percent);
 
 // K line (v3): the mic clipped. Only counts in LIVE. Returns true if the clip warning
 // was off and is now showing (so the caller should show it).
