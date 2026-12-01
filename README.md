@@ -21,9 +21,6 @@ Screens: LIVE (dim green), MUTED (bright red, mic with slash), NO HOST (amber).
 Tests for the protocol and state logic run on the PC: `firmware/test/host/run.ps1` (needs gcc).
 `firmware/tools/fake_host.py` stands in for the daemon to test the board over serial.
 
-Troubleshooting: if the pad lights up but shows NO HOST and no COM port appears, flip the
-USB-C plug at the board. In one orientation it gets power but no USB data.
-
 ## Daemon
 
 A tray app (needs the .NET 8 Desktop Runtime). It finds the board by its CH343 USB ID, confirms
