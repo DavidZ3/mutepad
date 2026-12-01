@@ -1,0 +1,48 @@
+namespace MutePad.Core;
+
+/// <summary>Monotonic millisecond clock (injectable for tests).</summary>
+public interface IClock
+{
+    long NowMs { get; }
+}
+
+public sealed class SystemClock : IClock
+{
+    public long NowMs => Environment.TickCount64;
+}
+
+/// <summary>A line-based link to the board. Methods throw when the link is lost.</summary>
+public interface IPadTransport : IDisposable
+{
+    string Name { get; }
+
+    void WriteLine(string line);
+
+    /// <summary>Next line without its terminator, or null if none arrived within the timeout.</summary>
+    string? ReadLine(int timeoutMs);
+
+    void DiscardInput();
+}
+
+/// <summary>Opens a transport on a port name. Throws if the port can't be opened.</summary>
+public interface ITransportFactory
+{
+    IPadTransport Open(string port);
+}
+
+/// <summary>Lists serial ports that might be a mute pad, best candidates first.</summary>
+public interface IPortFinder
+{
+    IReadOnlyList<string> FindCandidates();
+}
+
+/// <summary>The capture device whose mute state the pad shows and controls.</summary>
+public interface IMicrophone
+{
+    /// <summary>Current mute state, or null when there is no usable capture device.</summary>
+    bool? IsMuted { get; }
+
+    void SetMuted(bool muted);
+
+    string? DeviceName { get; }
+}

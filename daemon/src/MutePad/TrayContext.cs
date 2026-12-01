@@ -1,0 +1,204 @@
+using System.Drawing.Drawing2D;
+using Microsoft.Win32;
+using MutePad.Core;
+
+namespace MutePad;
+
+/// <summary>Tray icon showing the mic and board state, with autostart and quit.</summary>
+internal sealed class TrayContext : ApplicationContext
+{
+    private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValueName = "MutePad";
+
+    private readonly NotifyIcon _tray;
+    private readonly ToolStripMenuItem _statusItem;
+    private readonly ToolStripMenuItem _autostartItem;
+    private readonly SynchronizationContext _ui;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly Thread _worker;
+    private readonly Dictionary<Color, Icon> _icons = new();
+    private readonly Settings _settings = Settings.Load();
+    private readonly ToolStripMenuItem _micMenu;
+    private volatile CoreAudioMicrophone? _mic;  // created on the worker thread
+
+    public TrayContext()
+    {
+        _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+
+        _statusItem = new ToolStripMenuItem("Starting...") { Enabled = false };
+        _micMenu = new ToolStripMenuItem("Microphone");
+        _micMenu.DropDownItems.Add("(loading)");  // so the submenu arrow shows; filled on open
+        _micMenu.DropDownOpening += (_, _) => FillMicMenu();
+        _autostartItem = new ToolStripMenuItem("Start with Windows", null, OnToggleAutostart)
+        {
+            Checked = IsAutostartEnabled(),
+        };
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(_statusItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(_micMenu);
+        menu.Items.Add(_autostartItem);
+        menu.Items.Add("Quit", null, (_, _) => Quit());
+
+        _tray = new NotifyIcon
+        {
+            Icon = IconFor(Color.Gray),
+            Text = "MutePad: starting",
+            ContextMenuStrip = menu,
+            Visible = true,
+        };
+
+        var runner = new PadRunner(
+            new PadConnector(new WmiPortFinder(), new SerialTransportFactory(), new SystemClock()),
+            () => _mic = new CoreAudioMicrophone(_settings.DeviceId));
+        runner.StatusChanged += s =>
+        {
+            AppLog.Write($"status: link={s.Link} port={s.Port ?? "-"} mic={s.Mic} device={s.MicName ?? "-"}");
+            _ui.Post(_ => Show(s), null);
+        };
+        runner.LinkLost += ex => AppLog.Write($"link lost: {ex.GetType().Name}: {ex.Message}");
+        AppLog.Write($"start {Environment.ProcessPath}");
+
+        _worker = new Thread(() => runner.Run(_cts.Token))
+        {
+            IsBackground = true,
+            Name = "MutePad link",
+        };
+        _worker.SetApartmentState(ApartmentState.MTA);  // Core Audio COM objects live here
+        _worker.Start();
+    }
+
+    private void Show(PadStatus s)
+    {
+        string mic = s.Mic switch
+        {
+            MicState.Muted => "Muted",
+            MicState.Live => "Live",
+            _ => "No microphone",
+        };
+        string board = s.Link == PadLinkState.Connected ? $"pad on {s.Port}" : "pad not found";
+
+        Color color = s.Mic switch
+        {
+            MicState.NoDevice => Color.Orange,
+            _ when s.Link != PadLinkState.Connected => Color.Gray,
+            MicState.Muted => Color.Red,
+            _ => Color.LimeGreen,
+        };
+
+        _tray.Icon = IconFor(color);
+        // NotifyIcon.Text is limited to 127 characters
+        string text = $"MutePad: {mic}, {board}";
+        _tray.Text = text.Length > 127 ? text[..127] : text;
+        _statusItem.Text = s.MicName is null ? $"{mic} | {board}" : $"{mic} ({s.MicName}) | {board}";
+    }
+
+    private void FillMicMenu()
+    {
+        _micMenu.DropDownItems.Clear();
+        string? current = _settings.DeviceId;
+
+        var def = new ToolStripMenuItem("Windows default (communications)", null, (_, _) => SelectMic(null))
+        {
+            Checked = current is null,
+        };
+        _micMenu.DropDownItems.Add(def);
+        _micMenu.DropDownItems.Add(new ToolStripSeparator());
+
+        bool currentPresent = current is null;
+        foreach (var (id, name) in CoreAudioMicrophone.ListCaptureDevices())
+        {
+            string chosen = id;
+            _micMenu.DropDownItems.Add(new ToolStripMenuItem(name, null, (_, _) => SelectMic(chosen))
+            {
+                Checked = id == current,
+            });
+            currentPresent |= id == current;
+        }
+        if (!currentPresent)
+        {
+            // the saved mic is unplugged or disabled: still show it as the selection
+            _micMenu.DropDownItems.Add(new ToolStripMenuItem("Saved microphone (not connected)")
+            {
+                Checked = true,
+                Enabled = false,
+            });
+        }
+    }
+
+    private void SelectMic(string? id)
+    {
+        _settings.DeviceId = id;
+        _settings.Save();
+        CoreAudioMicrophone? mic = _mic;
+        if (mic is not null)
+        {
+            mic.TargetId = id;
+        }
+        AppLog.Write($"microphone selected: {id ?? "Windows default (communications)"}");
+    }
+
+    private Icon IconFor(Color color)
+    {
+        if (_icons.TryGetValue(color, out var cached))
+        {
+            return cached;
+        }
+        var size = SystemInformation.SmallIconSize;
+        using var bmp = new Bitmap(size.Width, size.Height);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+            using var brush = new SolidBrush(color);
+            using var pen = new Pen(Color.FromArgb(160, 0, 0, 0), 1);
+            g.FillEllipse(brush, 1, 1, size.Width - 3, size.Height - 3);
+            g.DrawEllipse(pen, 1, 1, size.Width - 3, size.Height - 3);
+        }
+        var icon = (Icon)Icon.FromHandle(bmp.GetHicon()).Clone();
+        _icons[color] = icon;
+        return icon;
+    }
+
+    private static bool IsAutostartEnabled()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
+        return key?.GetValue(RunValueName) is string;
+    }
+
+    private void OnToggleAutostart(object? sender, EventArgs e)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath);
+        if (_autostartItem.Checked)
+        {
+            key.DeleteValue(RunValueName, throwOnMissingValue: false);
+        }
+        else
+        {
+            key.SetValue(RunValueName, $"\"{Environment.ProcessPath}\"");
+        }
+        _autostartItem.Checked = IsAutostartEnabled();
+    }
+
+    private void Quit()
+    {
+        _cts.Cancel();
+        _worker.Join(TimeSpan.FromSeconds(2));
+        _tray.Visible = false;
+        ExitThread();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _tray.Dispose();
+            foreach (var icon in _icons.Values)
+            {
+                icon.Dispose();
+            }
+            _cts.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
