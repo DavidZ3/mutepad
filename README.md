@@ -20,8 +20,8 @@ app owns the real Windows mute state.
   the tray under **Pad theme**.
 - **Orientation:** rotate the pad's screen in 90° steps (**Pad orientation**), for mounting it
   on its side or upside down.
-- **Clip indicator:** a CLIP warning and a yellow level ring when your mic clips (peaks at
-  -0.1 dBFS or above), held for 1.5 s.
+- **Clip indicator:** a CLIP warning and a yellow level ring when your mic clips (its input
+  peaks at -0.1 dBFS or above, at any Windows mic level), held for 1.5 s.
 
 These need protocol v3 (both the tray app and the pad on 3.0); see `docs/protocol.md`.
 

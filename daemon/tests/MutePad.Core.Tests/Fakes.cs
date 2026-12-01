@@ -114,6 +114,7 @@ internal sealed class FakeMic : IMicrophone
     public bool? IsMuted { get; set; } = false;
     public string? DeviceName { get; set; } = "Test Mic";
     public float? PeakLevel { get; set; } = 0f;
+    public float PeakGain { get; set; } = 1f;
     public int SetCalls { get; private set; }
 
     public void SetMuted(bool muted)

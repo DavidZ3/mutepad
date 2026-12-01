@@ -50,6 +50,9 @@ public static class Protocol
     /// <summary>-0.1 dBFS as a linear peak: at or above this the mic is clipping.</summary>
     public const float ClipPeak = 0.98855f;
 
+    /// <summary>Software mic gain below which clipping isn't flagged (-40 dB).</summary>
+    public const float ClipMinGain = 0.01f;
+
     /// <summary>While clipping continues, send K at most this often.</summary>
     public const int ClipIntervalMs = 250;
 

@@ -211,8 +211,10 @@ look. Because the screen is round, rotation only changes which way is up (useful
 mounted on its side or upside down). The host sends `O` after the handshake and when the user
 changes it.
 
-**`K`: clip.** The host checks each level sample's raw peak and sends `K` when it is at or above
--0.1 dBFS, at most once every 250 ms while clipping continues. The pad shows a clip warning for
+**`K`: clip.** The host checks each level sample's raw peak and sends `K` when the input is at or
+above -0.1 dBFS, at most once every 250 ms while clipping continues. When Windows applies the mic
+level in software, the peak meter reads after that gain, so the threshold is scaled by it (at a
+50 % gain a clipping input reads about 0.5). Below -40 dB of software gain the host doesn't send `K`. The pad shows a clip warning for
 1.5 s after the last `K`, in LIVE only. `K` is not a heartbeat.
 
 ---

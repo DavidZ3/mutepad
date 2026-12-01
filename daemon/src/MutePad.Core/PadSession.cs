@@ -164,8 +164,8 @@ public sealed class PadSession
             _transport.WriteLine(Protocol.Level(level));
             _lastLevel = level;
         }
-        // v3: flag clipping on the raw peak, rate-limited while it continues
-        if (IsV3 && peak >= Protocol.ClipPeak && (_lastClipMs is null || now - _lastClipMs >= Protocol.ClipIntervalMs))
+        // v3: flag clipping at the input, rate-limited while it continues
+        if (IsV3 && IsClipping(peak) && (_lastClipMs is null || now - _lastClipMs >= Protocol.ClipIntervalMs))
         {
             _transport.WriteLine(Protocol.Clip);
             _lastClipMs = now;
@@ -182,6 +182,19 @@ public sealed class PadSession
     }
 
     private long? _lastClipMs;
+
+    // The meter reads after any software mic level, so a clipping input reads as the gain
+    // (e.g. about 0.5 at a 54 % slider), not as full scale. Below the floor the signal is
+    // too attenuated to tell clipping from loud speech, so don't flag it.
+    private bool IsClipping(float peak)
+    {
+        if (peak <= 0f)
+        {
+            return false;
+        }
+        float gain = Math.Min(_mic.PeakGain, 1f);
+        return gain >= Protocol.ClipMinGain && peak >= Protocol.ClipPeak * gain;
+    }
 
     private bool IsV3 => Info is { Version: >= 3 };
 

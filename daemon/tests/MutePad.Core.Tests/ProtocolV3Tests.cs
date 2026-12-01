@@ -137,6 +137,48 @@ public class PadSessionV3Tests
     }
 
     [Fact]
+    public void Clip_threshold_follows_a_software_mic_level()
+    {
+        _mic.PeakGain = 0.5f;     // Windows scales the input by half before the meter
+        _mic.PeakLevel = 0.48f;   // loud, but under the scaled full scale
+        var (board, session) = Connect(3);
+        for (int i = 0; i < 10; i++)
+        {
+            session.Pump(500);
+        }
+        Assert.DoesNotContain("K", board.Written);
+        _mic.PeakLevel = 0.5f;    // the input is at full scale
+        session.Pump(500);
+        Assert.Contains("K", board.Written);
+    }
+
+    [Fact]
+    public void No_clip_when_the_mic_level_is_nearly_zero()
+    {
+        _mic.PeakGain = 0.005f;
+        _mic.PeakLevel = 0.005f;
+        var (board, session) = Connect(3);
+        for (int i = 0; i < 10; i++)
+        {
+            session.Pump(500);
+        }
+        Assert.DoesNotContain("K", board.Written);
+    }
+
+    [Fact]
+    public void Silence_never_clips()
+    {
+        _mic.PeakGain = 0f;
+        _mic.PeakLevel = 0f;
+        var (board, session) = Connect(3);
+        for (int i = 0; i < 10; i++)
+        {
+            session.Pump(500);
+        }
+        Assert.DoesNotContain("K", board.Written);
+    }
+
+    [Fact]
     public void No_clip_while_muted()
     {
         _mic.IsMuted = true;
