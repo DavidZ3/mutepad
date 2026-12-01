@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.c" "board.c"
+    SRCS "main.c" "board.c" "ui.c"
     INCLUDE_DIRS "."
-    REQUIRES driver esp_lcd
+    REQUIRES driver esp_lcd esp_timer padcore
 )

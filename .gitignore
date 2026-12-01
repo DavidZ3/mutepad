@@ -5,6 +5,7 @@ firmware/**/sdkconfig.old
 # generated from sdkconfig.defaults by set-target / build
 firmware/sdkconfig
 firmware/**/dependencies.lock.bak
+firmware/test/host/build/
 *.log
 
 # .NET

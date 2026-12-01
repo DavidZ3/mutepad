@@ -1,58 +1,105 @@
-// Bring-up firmware: a full-screen disc that flips colour on each tap and logs
-// the tap position. Proves display, touch and backlight before the host protocol.
+// mutepad firmware: shows the host's mic mute state and sends toggle requests.
+//
+// Serial protocol on UART0 (the CH343 USB-serial), 115200 baud, line based:
+//   host -> board: "HELLO" (reply "MUTEPAD v1"), "S1" muted, "S0" live (on change + ~1 s heartbeat)
+//   board -> host: "T" on a tap
+// Logging is limited to errors (sdkconfig.defaults) so it does not mix into the protocol.
 
-#include <stdbool.h>
+#include <string.h>
 
 #include "board.h"
-#include "esp_log.h"
+#include "driver/uart.h"
 #include "esp_lvgl_port.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "pad.h"
+#include "proto.h"
+#include "ui.h"
 
-static const char *TAG = "mutepad";
+#define LINK_UART      UART_NUM_0
+#define LINK_RX_BUF    1024
+#define PAD_TICK_MS    100
 
-static lv_obj_t *s_disc;
-static lv_obj_t *s_label;
-static bool s_red;
+// Guarded by the LVGL port lock: touched from the LVGL task (taps, tick timer)
+// and from the link task (host messages).
+static pad_t s_pad;
 
-static void apply_state(void)
+static uint32_t now_ms(void)
 {
-    lv_obj_set_style_bg_color(s_disc, s_red ? lv_color_hex(0xD0021B) : lv_color_hex(0x1E7B34), 0);
-    lv_label_set_text(s_label, s_red ? "RED" : "GREEN");
+    return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
-static void on_click(lv_event_t *e)
+static void link_send(const char *line)
 {
-    lv_point_t p;
-    lv_indev_get_point(lv_indev_get_act(), &p);
-    s_red = !s_red;
-    apply_state();
-    ESP_LOGI(TAG, "tap at x=%d y=%d -> %s", p.x, p.y, s_red ? "RED" : "GREEN");
+    uart_write_bytes(LINK_UART, line, strlen(line));
+}
+
+// LVGL task, lock held.
+static void on_press(lv_event_t *e)
+{
+    if (pad_on_tap(&s_pad, now_ms())) {
+        link_send(PROTO_REPLY_TAP);
+    }
+}
+
+// LVGL task, lock held.
+static void on_pad_tick(lv_timer_t *t)
+{
+    if (pad_tick(&s_pad, now_ms())) {
+        ui_show(s_pad.state);
+    }
+}
+
+static void handle_host_state(bool muted)
+{
+    if (lvgl_port_lock(0)) {
+        // read the clock under the lock so it never runs behind on_pad_tick's reading
+        if (pad_on_host_state(&s_pad, muted, now_ms())) {
+            ui_show(s_pad.state);
+        }
+        lvgl_port_unlock();
+    }
+}
+
+static void link_task(void *arg)
+{
+    proto_parser_t parser;
+    proto_init(&parser);
+    uint8_t buf[64];
+
+    for (;;) {
+        const int n = uart_read_bytes(LINK_UART, buf, sizeof buf, pdMS_TO_TICKS(100));
+        for (int i = 0; i < n; i++) {
+            switch (proto_feed(&parser, (char)buf[i])) {
+            case PROTO_HELLO:
+                link_send(PROTO_REPLY_HELLO);
+                break;
+            case PROTO_MUTED:
+                handle_host_state(true);
+                break;
+            case PROTO_LIVE:
+                handle_host_state(false);
+                break;
+            case PROTO_NONE:
+            case PROTO_UNKNOWN:
+                break;
+            }
+        }
+    }
 }
 
 void app_main(void)
 {
     board_init();
+    pad_init(&s_pad);
 
     lvgl_port_lock(0);
-    lv_obj_t *scr = lv_scr_act();
-    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
-
-    s_disc = lv_obj_create(scr);
-    lv_obj_remove_style_all(s_disc);
-    lv_obj_set_size(s_disc, BOARD_LCD_H_RES, BOARD_LCD_V_RES);
-    lv_obj_set_style_radius(s_disc, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_opa(s_disc, LV_OPA_COVER, 0);
-    lv_obj_center(s_disc);
-    lv_obj_add_flag(s_disc, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_disc, on_click, LV_EVENT_CLICKED, NULL);
-
-    s_label = lv_label_create(s_disc);
-    lv_obj_set_style_text_font(s_label, &lv_font_montserrat_48, 0);
-    lv_obj_set_style_text_color(s_label, lv_color_white(), 0);
-    lv_obj_center(s_label);
-
-    apply_state();
+    ui_init(on_press);
+    lv_timer_create(on_pad_tick, PAD_TICK_MS, NULL);
     lvgl_port_unlock();
 
-    board_set_backlight(60);
-    ESP_LOGI(TAG, "bring-up ready, tap the screen");
+    // The console already configured UART0 at 115200; install the driver for buffered RX/TX.
+    ESP_ERROR_CHECK(uart_driver_install(LINK_UART, LINK_RX_BUF, 0, 0, NULL, 0));
+    xTaskCreate(link_task, "link", 3072, NULL, 5, NULL);
 }
