@@ -1,95 +1,207 @@
 namespace MutePad.Core;
 
 /// <summary>
-/// One connected board. The host is the source of truth: the session pushes the OS mute
-/// state on change and as a heartbeat, and turns a tap ("T") into a mute toggle.
-/// When there is no capture device it sends nothing, so the board falls back to NO HOST.
+/// One connected pad. The host is the source of truth: the session pushes the OS mute
+/// state on change and as a heartbeat, and turns touches into mute changes.
+///
+/// Protocol v2 pads also get the mic name (N), brightness (B), a "no mic" state (SX) and
+/// send press/release (P/R). v1 pads get exactly the 1.0 behaviour: S0/S1 only, silence
+/// without a mic, and T for a tap. See docs/protocol.md.
 /// </summary>
 public sealed class PadSession
 {
     private readonly IPadTransport _transport;
     private readonly IMicrophone _mic;
     private readonly IClock _clock;
+    private readonly Func<PadOptions> _options;
 
-    private bool? _lastSent;
-    private long _lastSentMs;
+    private string? _lastState;     // last S line sent: "S0", "S1", "SX" or null
+    private long _lastStateMs;
+    private string? _lastNameLine;  // v2 only
+    private PadOptions? _lastOptions;  // v2 only
 
-    public PadSession(IPadTransport transport, IMicrophone mic, IClock clock)
+    public PadSession(IPadTransport transport, IMicrophone mic, IClock clock, Func<PadOptions>? options = null)
     {
         _transport = transport;
         _mic = mic;
         _clock = clock;
+        _options = options ?? (() => PadOptions.Default);
     }
 
-    /// <summary>The state most recently sent to the board, or null if none is current.</summary>
-    public bool? LastSent => _lastSent;
+    /// <summary>What the pad reported in the handshake; null before a successful handshake.</summary>
+    public PadInfo? Info { get; private set; }
 
-    /// <summary>Send HELLO and wait for the board's reply, ignoring any other lines.</summary>
+    private bool IsV2 => Info is { Version: >= 2 };
+
+    /// <summary>The mute state most recently sent, or null if none is current (no mic).</summary>
+    public bool? LastSent => _lastState switch
+    {
+        "S1" => true,
+        "S0" => false,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Try a v2 handshake first, then fall back to v1. Lines that aren't the expected reply
+    /// (boot banner, stray output) are ignored.
+    /// </summary>
     public bool Handshake()
     {
         _transport.DiscardInput();
-        _transport.WriteLine(Protocol.Hello);
-        long deadline = _clock.NowMs + Protocol.HandshakeTimeoutMs;
+        Info = null;
+        _lastState = null;
+        _lastNameLine = null;
+        _lastOptions = null;
+
+        // A pad that reboots mid-handshake (reset pressed twice, a bouncing button) would miss
+        // HELLO 2, answer the v1 fallback, and the session would be stuck on v1. Its boot
+        // announcement tells us that happened, so start over; only v2 pads announce, so the
+        // retry will get a v2 reply.
+        for (int attempt = 0; attempt < MaxHandshakeAttempts; attempt++)
+        {
+            _transport.WriteLine(Protocol.HelloV2);
+            Reply reply = AwaitReply(Protocol.HandshakeV2TimeoutMs, acceptVersion: v => v >= 2);
+            if (reply.Rebooted)
+            {
+                continue;
+            }
+            if (reply.Info is null)
+            {
+                // A v1 pad ignores "HELLO 2". In this phase accept only a v1 reply, so a late
+                // v2 reply can't leave the pad (now in v1 mode) and the host disagreeing.
+                _transport.WriteLine(Protocol.HelloV1);
+                reply = AwaitReply(Protocol.HandshakeTimeoutMs, acceptVersion: v => v == 1);
+                if (reply.Rebooted)
+                {
+                    continue;
+                }
+            }
+            Info = reply.Info;
+            return Info is not null;
+        }
+        return false;
+    }
+
+    private const int MaxHandshakeAttempts = 3;
+
+    private readonly record struct Reply(PadInfo? Info, bool Rebooted);
+
+    private Reply AwaitReply(int timeoutMs, Func<int, bool> acceptVersion)
+    {
+        long deadline = _clock.NowMs + timeoutMs;
         while (true)
         {
             long remaining = deadline - _clock.NowMs;
             if (remaining <= 0)
             {
-                return false;
+                return new Reply(null, false);
             }
             string? line = _transport.ReadLine((int)Math.Min(remaining, 100));
-            if (line is not null && line.Trim() == Protocol.HelloReply)
+            if (line is not null && line.Trim().StartsWith(Protocol.BootPrefix, StringComparison.Ordinal))
             {
-                return true;
+                return new Reply(null, true);
+            }
+            if (PadInfo.TryParseReply(line, out PadInfo info) && acceptVersion(info.Version))
+            {
+                return new Reply(info, false);
             }
         }
     }
 
     /// <summary>
-    /// One loop iteration: wait up to <paramref name="readTimeoutMs"/> for a line from the
-    /// board and act on it, then send the state if it changed or a heartbeat is due.
-    /// Throws if the link is lost.
+    /// One loop iteration: bring the pad up to date, wait up to <paramref name="readTimeoutMs"/>
+    /// for a line from it and act on it, then bring it up to date again.
+    /// Throws if the link is lost or the pad restarted.
     /// </summary>
     public void Pump(int readTimeoutMs)
     {
-        SendStateIfDue(force: false);  // first call pushes the state right after the handshake
+        SyncPad(forceState: false);  // first call sends B, N, S right after the handshake
         string? line = _transport.ReadLine(readTimeoutMs);
-        if (line is not null && line.Trim() == Protocol.Tap)
+        if (line is not null)
         {
-            Toggle();
+            HandleLine(line.Trim());
         }
-        SendStateIfDue(force: false);
+        SyncPad(forceState: false);
+    }
+
+    private void HandleLine(string line)
+    {
+        PadOptions options = _options();
+        switch (line)
+        {
+            case Protocol.Tap:
+                Toggle();
+                break;
+            case Protocol.Press when options.Mode == PressMode.HoldToTalk:
+                SetMuted(false);
+                break;
+            case Protocol.Press:
+                Toggle();
+                break;
+            case Protocol.Release when options.Mode == PressMode.HoldToTalk:
+                SetMuted(true);
+                break;
+            default:
+                if (line.StartsWith(Protocol.BootPrefix, StringComparison.Ordinal))
+                {
+                    throw new PadRestartedException(line);
+                }
+                break;  // unknown lines are ignored
+        }
     }
 
     private void Toggle()
     {
         bool? muted = _mic.IsMuted;
-        if (muted is null)
+        if (muted is not null)
+        {
+            SetMuted(!muted.Value);
+        }
+    }
+
+    private void SetMuted(bool muted)
+    {
+        if (_mic.IsMuted is null)
         {
             return;
         }
-        _mic.SetMuted(!muted.Value);
-        SendStateIfDue(force: true);
+        _mic.SetMuted(muted);
+        SyncPad(forceState: true);  // always answer a request at once (the pad's tap feedback)
     }
 
-    private void SendStateIfDue(bool force)
+    private void SyncPad(bool forceState)
     {
-        bool? muted = _mic.IsMuted;
-        if (muted is null)
+        if (IsV2)
         {
-            _lastSent = null;
+            PadOptions options = _options();
+            if (options != _lastOptions)
+            {
+                _transport.WriteLine(Protocol.Brightness('L', options.BrightnessLive));
+                _transport.WriteLine(Protocol.Brightness('M', options.BrightnessMuted));
+                _transport.WriteLine(Protocol.Brightness('N', options.BrightnessNoHost));
+                _lastOptions = options;
+            }
+            string nameLine = Protocol.Name(_mic.DeviceName);
+            if (nameLine != _lastNameLine)
+            {
+                _transport.WriteLine(nameLine);
+                _lastNameLine = nameLine;
+            }
+        }
+
+        bool? muted = _mic.IsMuted;
+        string? state = muted is bool m ? Protocol.State(m) : (IsV2 ? Protocol.NoMic : null);
+        if (state is null)
+        {
+            _lastState = null;  // v1 without a mic: stay silent so the pad shows NO HOST
             return;
         }
         long now = _clock.NowMs;
-        bool due = force
-            || _lastSent != muted
-            || now - _lastSentMs >= Protocol.HeartbeatMs;
-        if (!due)
+        if (forceState || state != _lastState || now - _lastStateMs >= Protocol.HeartbeatMs)
         {
-            return;
+            _transport.WriteLine(state);
+            _lastState = state;
+            _lastStateMs = now;
         }
-        _transport.WriteLine(Protocol.State(muted.Value));
-        _lastSent = muted;
-        _lastSentMs = now;
     }
 }

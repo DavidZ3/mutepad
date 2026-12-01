@@ -13,7 +13,9 @@ public enum MicState
     Muted,
 }
 
-public sealed record PadStatus(PadLinkState Link, string? Port, MicState Mic, string? MicName);
+/// <param name="MicName">Name of the chosen mic; may be set even when it is unplugged (NoDevice).</param>
+/// <param name="Pad">What the connected pad reported in its handshake, or null.</param>
+public sealed record PadStatus(PadLinkState Link, string? Port, MicState Mic, string? MicName, PadInfo? Pad = null);
 
 /// <summary>
 /// The daemon's main loop: find the board, run a session until the link drops, retry.
@@ -48,7 +50,7 @@ public sealed class PadRunner
         {
             while (!ct.IsCancellationRequested)
             {
-                Report(PadLinkState.Searching, null, mic);
+                Report(PadLinkState.Searching, null, null, mic);
                 PadConnection? conn = _connector.TryConnect(mic);
                 if (conn is null)
                 {
@@ -63,7 +65,7 @@ public sealed class PadRunner
                         while (!ct.IsCancellationRequested)
                         {
                             conn.Session.Pump(PumpMs);
-                            Report(PadLinkState.Connected, conn.Transport.Name, mic);
+                            Report(PadLinkState.Connected, conn.Transport.Name, conn.Session.Info, mic);
                         }
                     }
                     catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -85,11 +87,11 @@ public sealed class PadRunner
         for (int waited = 0; waited < ms && !ct.IsCancellationRequested; waited += 200)
         {
             ct.WaitHandle.WaitOne(200);
-            Report(PadLinkState.Searching, null, mic);
+            Report(PadLinkState.Searching, null, null, mic);
         }
     }
 
-    private void Report(PadLinkState link, string? port, IMicrophone mic)
+    private void Report(PadLinkState link, string? port, PadInfo? pad, IMicrophone mic)
     {
         bool? muted = mic.IsMuted;
         var micState = muted switch
@@ -98,7 +100,7 @@ public sealed class PadRunner
             true => MicState.Muted,
             false => MicState.Live,
         };
-        var status = new PadStatus(link, port, micState, muted is null ? null : mic.DeviceName);
+        var status = new PadStatus(link, port, micState, mic.DeviceName, pad);
         if (status != _lastStatus)
         {
             _lastStatus = status;

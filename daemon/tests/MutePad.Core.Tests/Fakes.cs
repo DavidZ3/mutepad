@@ -26,7 +26,16 @@ internal sealed class FakeTransport : IPadTransport
 
     public string Name { get; }
     public List<string> Written { get; } = new();
+
+    /// <summary>When false the pad stays silent, like a port that isn't a pad.</summary>
     public bool AnswerHello { get; set; } = true;
+
+    /// <summary>
+    /// Protocol version the simulated firmware speaks. 1 = MutePad 1.0 firmware (ignores
+    /// "HELLO 2"), 2 = 2.0 firmware (answers both). Defaults to 1.
+    /// </summary>
+    public int PadVersion { get; set; } = 1;
+    public string Firmware { get; set; } = "2.0.0";
     public bool Disposed { get; private set; }
     public int DiscardCount { get; private set; }
 
@@ -45,9 +54,17 @@ internal sealed class FakeTransport : IPadTransport
     public void WriteLine(string line)
     {
         Written.Add(line);
-        if (line == Protocol.Hello && AnswerHello)
+        if (!AnswerHello)
         {
-            _incoming.Enqueue(Protocol.HelloReply);
+            return;
+        }
+        if (line == Protocol.HelloV1)
+        {
+            _incoming.Enqueue(Protocol.HelloReplyV1);
+        }
+        else if (line == Protocol.HelloV2 && PadVersion >= 2)
+        {
+            _incoming.Enqueue($"MUTEPAD v2 fw={Firmware} board=ws-s3-lcd-1.28");
         }
     }
 
@@ -74,8 +91,11 @@ internal sealed class FakeTransport : IPadTransport
 
     public void Dispose() => Disposed = true;
 
-    /// <summary>State lines written so far ("S0"/"S1").</summary>
-    public List<string> States => Written.Where(w => w is "S0" or "S1").ToList();
+    /// <summary>State lines written so far ("S0"/"S1"/"SX").</summary>
+    public List<string> States => Written.Where(w => w is "S0" or "S1" or "SX").ToList();
+
+    /// <summary>Everything written after the handshake lines.</summary>
+    public List<string> AfterHandshake => Written.Where(w => !w.StartsWith("HELLO", StringComparison.Ordinal)).ToList();
 }
 
 internal sealed class FakeMic : IMicrophone

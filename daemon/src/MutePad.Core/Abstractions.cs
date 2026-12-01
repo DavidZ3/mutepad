@@ -44,5 +44,9 @@ public interface IMicrophone
 
     void SetMuted(bool muted);
 
+    /// <summary>
+    /// Name of the mic being controlled. May still be set while <see cref="IsMuted"/> is null,
+    /// e.g. for a chosen mic that is unplugged, so the pad can show which mic is missing.
+    /// </summary>
     string? DeviceName { get; }
 }

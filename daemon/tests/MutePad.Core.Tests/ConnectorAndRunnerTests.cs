@@ -78,8 +78,9 @@ public class PadRunnerTests
         var factory = new FakeFactory(port =>
         {
             opens++;
-            // first link dies on its 3rd read (after the handshake), second one stays up
-            return new FakeTransport(clock, port) { FailOnRead = opens == 1 ? 3 : null };
+            // A v2 pad answers the handshake on the 1st read, so the first link dies on its
+            // 3rd read (inside the session, not the handshake); the second one stays up.
+            return new FakeTransport(clock, port) { PadVersion = 2, FailOnRead = opens == 1 ? 3 : null };
         });
 
         var runner = new PadRunner(new PadConnector(finder, factory, clock), () => mic);

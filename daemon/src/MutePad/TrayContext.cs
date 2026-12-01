@@ -53,7 +53,7 @@ internal sealed class TrayContext : ApplicationContext
             () => _mic = new CoreAudioMicrophone(_settings.DeviceId));
         runner.StatusChanged += s =>
         {
-            AppLog.Write($"status: link={s.Link} port={s.Port ?? "-"} mic={s.Mic} device={s.MicName ?? "-"}");
+            AppLog.Write($"status: link={s.Link} port={s.Port ?? "-"} pad=v{s.Pad?.Version.ToString() ?? "-"} fw={s.Pad?.Firmware ?? "-"} mic={s.Mic} device={s.MicName ?? "-"}");
             _ui.Post(_ => Show(s), null);
         };
         runner.LinkLost += ex => AppLog.Write($"link lost: {ex.GetType().Name}: {ex.Message}");
@@ -74,9 +74,11 @@ internal sealed class TrayContext : ApplicationContext
         {
             MicState.Muted => "Muted",
             MicState.Live => "Live",
-            _ => "No microphone",
+            _ => s.MicName is null ? "No microphone" : "Microphone not connected",
         };
-        string board = s.Link == PadLinkState.Connected ? $"pad on {s.Port}" : "pad not found";
+        string board = s.Link != PadLinkState.Connected
+            ? "pad not found"
+            : s.Pad?.Firmware is string fw ? $"pad on {s.Port}, fw {fw}" : $"pad on {s.Port}, fw 1.x";
 
         Color color = s.Mic switch
         {

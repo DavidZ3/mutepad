@@ -2,19 +2,18 @@
 
 #include "board.h"
 
-// Per-state look. Backlight is in percent; LIVE is deliberately dim so the pad
-// is unobtrusive next to a monitor, and MUTED is bright so it is hard to miss.
+// Per-state look. Backlight comes from the pad (host-set, with defaults in pad.h).
 typedef struct {
     uint32_t bg;
     uint32_t fg;
     const char *word;
-    uint8_t backlight;
 } look_t;
 
 static const look_t LOOKS[] = {
-    [PAD_NO_HOST] = {.bg = 0xE69500, .fg = 0x000000, .word = "NO HOST", .backlight = 30},
-    [PAD_LIVE]    = {.bg = 0x1E7B34, .fg = 0xFFFFFF, .word = "LIVE",    .backlight = 12},
-    [PAD_MUTED]   = {.bg = 0xD0021B, .fg = 0xFFFFFF, .word = "MUTED",   .backlight = 80},
+    [PAD_NO_HOST] = {.bg = 0xE69500, .fg = 0x000000, .word = "NO HOST"},
+    [PAD_LIVE]    = {.bg = 0x1E7B34, .fg = 0xFFFFFF, .word = "LIVE"},
+    [PAD_MUTED]   = {.bg = 0xD0021B, .fg = 0xFFFFFF, .word = "MUTED"},
+    [PAD_NO_MIC]  = {.bg = 0x3D4A66, .fg = 0xC8D0E0, .word = "NO MIC"},
 };
 
 // Icon geometry, in screen coordinates. The mic sits above centre, the word below.
@@ -63,7 +62,7 @@ static lv_obj_t *make_line(lv_obj_t *parent, lv_point_t *pts, lv_coord_t width)
     return line;
 }
 
-void ui_init(lv_event_cb_t on_press)
+void ui_init(lv_event_cb_t on_touch)
 {
     lv_obj_t *scr = lv_scr_act();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
@@ -78,7 +77,9 @@ void ui_init(lv_event_cb_t on_press)
     lv_obj_set_style_bg_opa(s_disc, LV_OPA_COVER, 0);
     lv_obj_clear_flag(s_disc, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_disc, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(s_disc, on_press, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_disc, on_touch, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_disc, on_touch, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(s_disc, on_touch, LV_EVENT_PRESS_LOST, NULL);
 
     // Mic: capsule, cradle arc, stem, base. Children use screen coordinates.
     s_mic = lv_obj_create(s_disc);
@@ -124,7 +125,9 @@ void ui_init(lv_event_cb_t on_press)
     lv_obj_set_style_text_font(s_word, &lv_font_montserrat_28, 0);
     lv_obj_align(s_word, LV_ALIGN_CENTER, 0, 62);
 
-    ui_show(PAD_NO_HOST);
+    pad_t initial;
+    pad_init(&initial);
+    ui_show(&initial);
 }
 
 static void set_hidden(lv_obj_t *obj, bool hidden)
@@ -136,8 +139,9 @@ static void set_hidden(lv_obj_t *obj, bool hidden)
     }
 }
 
-void ui_show(pad_state_t state)
+void ui_show(const pad_t *pad)
 {
+    const pad_state_t state = pad->state;
     const look_t *look = &LOOKS[state];
     const lv_color_t bg = lv_color_hex(look->bg);
     const lv_color_t fg = lv_color_hex(look->fg);
@@ -158,5 +162,5 @@ void ui_show(pad_state_t state)
     set_hidden(s_warn, state != PAD_NO_HOST);
     lv_label_set_text(s_word, look->word);
 
-    board_set_backlight(look->backlight);
+    board_set_backlight(pad_backlight(pad));
 }

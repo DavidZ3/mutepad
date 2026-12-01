@@ -17,12 +17,13 @@ static int s_checks;
         }                                                                  \
     } while (0)
 
-// Feed a whole string, return the last non-NONE message (or NONE).
-static proto_msg_t feed_str(proto_parser_t *p, const char *s)
+// Feed a whole string; return the last non-NONE message (or NONE) and its event.
+// ev->text points into the parser buffer and is valid until the next feed.
+static proto_msg_t feed_ev(proto_parser_t *p, const char *s, proto_event_t *ev)
 {
     proto_msg_t last = PROTO_NONE;
     for (; *s; s++) {
-        proto_msg_t m = proto_feed(p, *s);
+        proto_msg_t m = proto_feed(p, *s, ev);
         if (m != PROTO_NONE) {
             last = m;
         }
@@ -30,11 +31,21 @@ static proto_msg_t feed_str(proto_parser_t *p, const char *s)
     return last;
 }
 
-static void test_proto_basic_lines(void)
+static proto_msg_t feed_str(proto_parser_t *p, const char *s)
+{
+    proto_event_t ev;
+    return feed_ev(p, s, &ev);
+}
+
+/* ---------- parser: v1 behaviour (must not change) ---------- */
+
+static void test_proto_v1_lines(void)
 {
     proto_parser_t p;
+    proto_event_t ev;
     proto_init(&p);
-    CHECK(feed_str(&p, "HELLO\n") == PROTO_HELLO);
+    CHECK(feed_ev(&p, "HELLO\n", &ev) == PROTO_HELLO);
+    CHECK(ev.value == 1);
     CHECK(feed_str(&p, "S0\n") == PROTO_LIVE);
     CHECK(feed_str(&p, "S1\n") == PROTO_MUTED);
 }
@@ -44,16 +55,17 @@ static void test_proto_crlf(void)
     proto_parser_t p;
     proto_init(&p);
     CHECK(feed_str(&p, "S1\r\n") == PROTO_MUTED);
-    CHECK(feed_str(&p, "HELLO\r\n") == PROTO_HELLO);
+    CHECK(feed_str(&p, "HELLO 2\r\n") == PROTO_HELLO);
 }
 
 static void test_proto_no_message_until_newline(void)
 {
     proto_parser_t p;
+    proto_event_t ev;
     proto_init(&p);
-    CHECK(proto_feed(&p, 'S') == PROTO_NONE);
-    CHECK(proto_feed(&p, '1') == PROTO_NONE);
-    CHECK(proto_feed(&p, '\n') == PROTO_MUTED);
+    CHECK(proto_feed(&p, 'S', &ev) == PROTO_NONE);
+    CHECK(proto_feed(&p, '1', &ev) == PROTO_NONE);
+    CHECK(proto_feed(&p, '\n', &ev) == PROTO_MUTED);
 }
 
 static void test_proto_empty_lines_ignored(void)
@@ -67,13 +79,17 @@ static void test_proto_unknown_and_near_misses(void)
 {
     proto_parser_t p;
     proto_init(&p);
-    CHECK(feed_str(&p, "S2\n") == PROTO_UNKNOWN);
-    CHECK(feed_str(&p, "s1\n") == PROTO_UNKNOWN);
-    CHECK(feed_str(&p, "S1 \n") == PROTO_UNKNOWN);
-    CHECK(feed_str(&p, "HELLOX\n") == PROTO_UNKNOWN);
-    CHECK(feed_str(&p, "garbage\n") == PROTO_UNKNOWN);
-    // parser recovers on the next line
-    CHECK(feed_str(&p, "S0\n") == PROTO_LIVE);
+    const char *bad[] = {
+        "S2\n", "s1\n", "S1 \n", "HELLOX\n", "garbage\n", "Sx\n", "SX \n",
+        "HELLO 0\n", "HELLO -1\n", "HELLO  2\n", "HELLO 02\n", "HELLO 1000\n", "HELLO two\n", "hello 2\n",
+        "L\n", "L101\n", "L-1\n", "L05\n", "L 5\n", "L5x\n", "l5\n",
+        "B\n", "BL\n", "BX50\n", "BL101\n", "Bl50\n", "BL 5\n", "BL05\n",
+        "T\n", "P\n", "R\n",  // board->host lines are not host commands
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(feed_str(&p, bad[i]) == PROTO_UNKNOWN);
+    }
+    CHECK(feed_str(&p, "S0\n") == PROTO_LIVE);  // recovers on the next line
 }
 
 static void test_proto_overflow_discards_line_then_recovers(void)
@@ -99,63 +115,196 @@ static void test_proto_overflow_discards_line_then_recovers(void)
 static void test_proto_line_at_max_length_is_kept(void)
 {
     proto_parser_t p;
+    proto_event_t ev;
     proto_init(&p);
+    // An N line of exactly PROTO_MAX_LINE characters would be N + 78 chars (> 64), so use a
+    // max-length unknown line to check the boundary, then a max-length name.
     char line[PROTO_MAX_LINE + 2];
-    memset(line, 'B', PROTO_MAX_LINE);
+    memset(line, 'Q', PROTO_MAX_LINE);
     line[PROTO_MAX_LINE] = '\n';
     line[PROTO_MAX_LINE + 1] = '\0';
-    CHECK(feed_str(&p, line) == PROTO_UNKNOWN);  // unknown, but not an overflow
+    CHECK(feed_str(&p, line) == PROTO_UNKNOWN);
     CHECK(p.overflow == false);
+
+    char name[PROTO_MAX_NAME + 3];
+    name[0] = 'N';
+    memset(name + 1, 'n', PROTO_MAX_NAME);
+    name[PROTO_MAX_NAME + 1] = '\n';
+    name[PROTO_MAX_NAME + 2] = '\0';
+    CHECK(feed_ev(&p, name, &ev) == PROTO_NAME);
+    CHECK(strlen(ev.text) == PROTO_MAX_NAME);
 }
 
 static void test_proto_boot_noise_before_hello(void)
 {
-    // ROM banner bytes or a half line from before the host opened the port
     proto_parser_t p;
+    proto_event_t ev;
     proto_init(&p);
-    CHECK(feed_str(&p, "\xff\xfe" "ESP-ROM:esp32s3\r\nHELLO\n") == PROTO_HELLO);
+    CHECK(feed_ev(&p, "\xff\xfe" "ESP-ROM:esp32s3\r\nHELLO 2\n", &ev) == PROTO_HELLO);
+    CHECK(ev.value == 2);
 }
 
-static void test_pad_starts_no_host(void)
+/* ---------- parser: v2 lines ---------- */
+
+static void test_proto_hello_versions(void)
+{
+    proto_parser_t p;
+    proto_event_t ev;
+    proto_init(&p);
+    CHECK(feed_ev(&p, "HELLO 2\n", &ev) == PROTO_HELLO && ev.value == 2);
+    CHECK(feed_ev(&p, "HELLO 1\n", &ev) == PROTO_HELLO && ev.value == 1);
+    CHECK(feed_ev(&p, "HELLO 3\n", &ev) == PROTO_HELLO && ev.value == 3);
+    CHECK(feed_ev(&p, "HELLO 999\n", &ev) == PROTO_HELLO && ev.value == 999);
+}
+
+static void test_proto_no_mic(void)
+{
+    proto_parser_t p;
+    proto_init(&p);
+    CHECK(feed_str(&p, "SX\n") == PROTO_NO_MIC);
+}
+
+static void test_proto_level(void)
+{
+    proto_parser_t p;
+    proto_event_t ev;
+    proto_init(&p);
+    CHECK(feed_ev(&p, "L0\n", &ev) == PROTO_LEVEL && ev.value == 0);
+    CHECK(feed_ev(&p, "L7\n", &ev) == PROTO_LEVEL && ev.value == 7);
+    CHECK(feed_ev(&p, "L42\n", &ev) == PROTO_LEVEL && ev.value == 42);
+    CHECK(feed_ev(&p, "L100\n", &ev) == PROTO_LEVEL && ev.value == 100);
+}
+
+static void test_proto_brightness(void)
+{
+    proto_parser_t p;
+    proto_event_t ev;
+    proto_init(&p);
+    CHECK(feed_ev(&p, "BL12\n", &ev) == PROTO_BRIGHTNESS && ev.which == 'L' && ev.value == 12);
+    CHECK(feed_ev(&p, "BM100\n", &ev) == PROTO_BRIGHTNESS && ev.which == 'M' && ev.value == 100);
+    CHECK(feed_ev(&p, "BN0\n", &ev) == PROTO_BRIGHTNESS && ev.which == 'N' && ev.value == 0);
+}
+
+static void test_proto_name(void)
+{
+    proto_parser_t p;
+    proto_event_t ev;
+    proto_init(&p);
+    CHECK(feed_ev(&p, "NMicrophone (2- USB Audio CODEC )\n", &ev) == PROTO_NAME);
+    CHECK(strcmp(ev.text, "Microphone (2- USB Audio CODEC )") == 0);
+    CHECK(feed_ev(&p, "N\n", &ev) == PROTO_NAME);
+    CHECK(strcmp(ev.text, "") == 0);
+    CHECK(feed_ev(&p, "N  leading spaces kept\r\n", &ev) == PROTO_NAME);
+    CHECK(strcmp(ev.text, "  leading spaces kept") == 0);
+}
+
+static void test_proto_name_rejects_bad_input(void)
+{
+    proto_parser_t p;
+    proto_init(&p);
+    char toolong[PROTO_MAX_NAME + 4];
+    toolong[0] = 'N';
+    memset(toolong + 1, 'n', PROTO_MAX_NAME + 1);
+    toolong[PROTO_MAX_NAME + 2] = '\n';
+    toolong[PROTO_MAX_NAME + 3] = '\0';
+    CHECK(feed_str(&p, toolong) == PROTO_UNKNOWN);
+    CHECK(feed_str(&p, "NMicro\xc3\xa9phone\n") == PROTO_UNKNOWN);  // UTF-8, not ASCII
+    CHECK(feed_str(&p, "NTab\there\n") == PROTO_UNKNOWN);
+}
+
+static void test_proto_event_untouched_without_message(void)
+{
+    proto_parser_t p;
+    proto_event_t ev = {.type = PROTO_LEVEL, .value = 55};
+    proto_init(&p);
+    CHECK(proto_feed(&p, 'S', &ev) == PROTO_NONE);  // partial line
+    CHECK(ev.type == PROTO_LEVEL && ev.value == 55);
+    proto_init(&p);
+    CHECK(feed_ev(&p, "\n\r\n", &ev) == PROTO_NONE);  // empty lines
+    CHECK(ev.type == PROTO_LEVEL && ev.value == 55);
+}
+
+/* ---------- negotiation and replies ---------- */
+
+static void test_proto_negotiate(void)
+{
+    CHECK(proto_negotiate(1) == 1);
+    CHECK(proto_negotiate(2) == 2);
+    CHECK(proto_negotiate(3) == PROTO_VERSION);
+    CHECK(proto_negotiate(999) == PROTO_VERSION);
+    CHECK(proto_negotiate(0) == 1);
+}
+
+static void test_proto_format_hello(void)
+{
+    char buf[96];
+    CHECK(proto_format_hello(buf, sizeof buf, 1, "2.0.0", "ws-s3-lcd-1.28") > 0);
+    CHECK(strcmp(buf, "MUTEPAD v1\n") == 0);  // exactly what a v1 host accepts
+    CHECK(proto_format_hello(buf, sizeof buf, 2, "2.0.0", "ws-s3-lcd-1.28") > 0);
+    CHECK(strcmp(buf, "MUTEPAD v2 fw=2.0.0 board=ws-s3-lcd-1.28\n") == 0);
+    CHECK(proto_format_hello(buf, 10, 2, "2.0.0", "ws-s3-lcd-1.28") == 0);  // does not fit
+}
+
+static void test_proto_format_boot(void)
+{
+    char buf[96];
+    size_t n = proto_format_boot(buf, sizeof buf, "2.0.0", "ws-s3-lcd-1.28");
+    CHECK(n == strlen(buf));
+    CHECK(strcmp(buf, "MUTEPAD boot fw=2.0.0 board=ws-s3-lcd-1.28\n") == 0);
+    CHECK(strncmp(buf, "MUTEPAD v", 9) != 0);  // never mistaken for a handshake reply
+}
+
+/* ---------- pad state ---------- */
+
+static void test_pad_starts_no_host_v1(void)
 {
     pad_t pad;
     pad_init(&pad);
     CHECK(pad.state == PAD_NO_HOST);
+    CHECK(pad.proto == 1);
+    CHECK(pad.name[0] == '\0');
+    CHECK(pad_backlight(&pad) == PAD_DEFAULT_BL_NO_HOST);
 }
 
 static void test_pad_host_state_changes(void)
 {
     pad_t pad;
     pad_init(&pad);
-    CHECK(pad_on_host_state(&pad, true, 100) == true);
+    CHECK(pad_on_host_state(&pad, PAD_HOST_MUTED, 100) == true);
     CHECK(pad.state == PAD_MUTED);
-    CHECK(pad_on_host_state(&pad, true, 200) == false);  // heartbeat, no change
-    CHECK(pad_on_host_state(&pad, false, 300) == true);
+    CHECK(pad_on_host_state(&pad, PAD_HOST_MUTED, 200) == false);  // heartbeat, no change
+    CHECK(pad_on_host_state(&pad, PAD_HOST_LIVE, 300) == true);
     CHECK(pad.state == PAD_LIVE);
+    CHECK(pad_on_host_state(&pad, PAD_HOST_NO_MIC, 400) == true);
+    CHECK(pad.state == PAD_NO_MIC);
 }
 
 static void test_pad_timeout(void)
 {
     pad_t pad;
     pad_init(&pad);
-    pad_on_host_state(&pad, false, 1000);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 1000);
+    pad_set_level(&pad, 60);
     CHECK(pad_tick(&pad, 1000 + PAD_HOST_TIMEOUT_MS - 1) == false);
     CHECK(pad.state == PAD_LIVE);
     CHECK(pad_tick(&pad, 1000 + PAD_HOST_TIMEOUT_MS) == true);
     CHECK(pad.state == PAD_NO_HOST);
-    CHECK(pad_tick(&pad, 1000 + PAD_HOST_TIMEOUT_MS + 500) == false);  // stays, no repeat change
+    CHECK(pad.level == 0);
+    CHECK(pad_tick(&pad, 1000 + PAD_HOST_TIMEOUT_MS + 500) == false);
 }
 
-static void test_pad_heartbeat_keeps_alive(void)
+static void test_pad_no_mic_is_a_heartbeat_and_times_out(void)
 {
     pad_t pad;
     pad_init(&pad);
     uint32_t t = 0;
     for (int i = 0; i < 10; i++, t += 1000) {
-        pad_on_host_state(&pad, true, t);
+        pad_on_host_state(&pad, PAD_HOST_NO_MIC, t);
         CHECK(pad_tick(&pad, t + 999) == false);
     }
-    CHECK(pad.state == PAD_MUTED);
+    CHECK(pad.state == PAD_NO_MIC);
+    CHECK(pad_tick(&pad, t - 1000 + PAD_HOST_TIMEOUT_MS) == true);
+    CHECK(pad.state == PAD_NO_HOST);
 }
 
 static void test_pad_no_host_tick_is_quiet(void)
@@ -171,62 +320,157 @@ static void test_pad_timeout_across_wraparound(void)
     pad_t pad;
     pad_init(&pad);
     uint32_t t = 0xFFFFFFFFu - 1000u;
-    pad_on_host_state(&pad, true, t);
-    CHECK(pad_tick(&pad, t + 2000u) == false);  // wrapped, only 2 s elapsed
+    pad_on_host_state(&pad, PAD_HOST_MUTED, t);
+    CHECK(pad_tick(&pad, t + 2000u) == false);
     CHECK(pad.state == PAD_MUTED);
     CHECK(pad_tick(&pad, t + PAD_HOST_TIMEOUT_MS) == true);
 }
 
-static void test_pad_tap_ignored_without_host(void)
+static void test_pad_v1_press_sends_tap_and_no_release(void)
 {
     pad_t pad;
     pad_init(&pad);
-    CHECK(pad_on_tap(&pad, 100) == false);
-    // and an ignored tap does not start a debounce window
-    pad_on_host_state(&pad, false, 150);
-    CHECK(pad_on_tap(&pad, 200) == true);
+    pad_on_hello(&pad, 1);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad_on_press(&pad, 100) == PAD_SEND_TAP);
+    CHECK(pad_on_release(&pad) == PAD_SEND_NONE);
 }
 
-static void test_pad_tap_debounce(void)
+static void test_pad_boot_default_is_v1(void)
 {
+    // a pad that rebooted under a running v2 host still talks v1 until the next handshake
     pad_t pad;
     pad_init(&pad);
-    pad_on_host_state(&pad, false, 0);
-    CHECK(pad_on_tap(&pad, 100) == true);
-    CHECK(pad_on_tap(&pad, 100 + PAD_TAP_DEBOUNCE_MS - 1) == false);
-    CHECK(pad_on_tap(&pad, 100 + PAD_TAP_DEBOUNCE_MS) == true);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad_on_press(&pad, 100) == PAD_SEND_TAP);
 }
 
-static void test_pad_tap_does_not_change_state(void)
+static void test_pad_v2_press_release_pair(void)
 {
-    // host owns the state: a tap only requests a toggle
     pad_t pad;
     pad_init(&pad);
-    pad_on_host_state(&pad, false, 0);
-    pad_on_tap(&pad, 100);
+    pad_on_hello(&pad, 2);
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 0);
+    CHECK(pad_on_press(&pad, 100) == PAD_SEND_PRESS);
+    CHECK(pad_on_release(&pad) == PAD_SEND_RELEASE);
+    CHECK(pad_on_release(&pad) == PAD_SEND_NONE);  // only one release per press
+}
+
+static void test_pad_v2_debounced_press_drops_its_release(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_hello(&pad, 2);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad_on_press(&pad, 100) == PAD_SEND_PRESS);
+    CHECK(pad_on_release(&pad) == PAD_SEND_RELEASE);
+    CHECK(pad_on_press(&pad, 100 + PAD_TAP_DEBOUNCE_MS - 1) == PAD_SEND_NONE);
+    CHECK(pad_on_release(&pad) == PAD_SEND_NONE);
+    CHECK(pad_on_press(&pad, 100 + PAD_TAP_DEBOUNCE_MS) == PAD_SEND_PRESS);
+}
+
+static void test_pad_v2_hold_keeps_release_after_host_loss(void)
+{
+    // push-to-talk: the host must always get the release, even if it went quiet meanwhile
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_hello(&pad, 2);
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 0);
+    CHECK(pad_on_press(&pad, 100) == PAD_SEND_PRESS);
+    pad_tick(&pad, PAD_HOST_TIMEOUT_MS + 10);
+    CHECK(pad.state == PAD_NO_HOST);
+    CHECK(pad_on_release(&pad) == PAD_SEND_RELEASE);
+}
+
+static void test_pad_new_handshake_cancels_open_press(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_hello(&pad, 2);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad_on_press(&pad, 100) == PAD_SEND_PRESS);
+    pad_on_hello(&pad, 2);  // host reconnected mid-hold
+    CHECK(pad_on_release(&pad) == PAD_SEND_NONE);
+}
+
+static void test_pad_press_ignored_without_host_or_mic(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_hello(&pad, 2);
+    CHECK(pad_on_press(&pad, 100) == PAD_SEND_NONE);
+    CHECK(pad_on_release(&pad) == PAD_SEND_NONE);
+    pad_on_host_state(&pad, PAD_HOST_NO_MIC, 150);
+    CHECK(pad_on_press(&pad, 200) == PAD_SEND_NONE);
+    CHECK(pad_on_release(&pad) == PAD_SEND_NONE);
+    // ignored presses do not start a debounce window
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 250);
+    CHECK(pad_on_press(&pad, 260) == PAD_SEND_PRESS);
+}
+
+static void test_pad_press_does_not_change_state(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_hello(&pad, 2);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_on_press(&pad, 100);
+    pad_on_release(&pad);
     CHECK(pad.state == PAD_LIVE);
 }
 
-static void test_pad_first_tap_at_time_zero(void)
+static void test_pad_first_press_at_time_zero(void)
 {
     pad_t pad;
     pad_init(&pad);
-    pad_on_host_state(&pad, true, 0);
-    CHECK(pad_on_tap(&pad, 0) == true);
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 0);
+    CHECK(pad_on_press(&pad, 0) == PAD_SEND_TAP);
 }
 
-static void test_pad_tap_after_timeout_ignored(void)
+static void test_pad_name(void)
 {
     pad_t pad;
     pad_init(&pad);
-    pad_on_host_state(&pad, true, 0);
-    pad_tick(&pad, PAD_HOST_TIMEOUT_MS);
-    CHECK(pad_on_tap(&pad, PAD_HOST_TIMEOUT_MS + 10) == false);
+    CHECK(pad_set_name(&pad, "USB Audio CODEC") == true);
+    CHECK(strcmp(pad.name, "USB Audio CODEC") == 0);
+    CHECK(pad_set_name(&pad, "USB Audio CODEC") == false);
+    CHECK(pad_set_name(&pad, "") == true);
+    CHECK(pad.name[0] == '\0');
+}
+
+static void test_pad_level_clamped(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_set_level(&pad, 42);
+    CHECK(pad.level == 42);
+    pad_set_level(&pad, 150);
+    CHECK(pad.level == 100);
+    pad_set_level(&pad, -3);
+    CHECK(pad.level == 0);
+}
+
+static void test_pad_brightness_per_state(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad_backlight(&pad) == PAD_DEFAULT_BL_LIVE);
+    CHECK(pad_set_brightness(&pad, 'M', 90) == false);  // not the current state
+    CHECK(pad_set_brightness(&pad, 'L', 20) == true);
+    CHECK(pad_backlight(&pad) == 20);
+    CHECK(pad_set_brightness(&pad, 'L', 20) == false);  // unchanged
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 10);
+    CHECK(pad_backlight(&pad) == 90);
+    pad_on_host_state(&pad, PAD_HOST_NO_MIC, 20);
+    CHECK(pad_set_brightness(&pad, 'N', 40) == true);  // NO MIC shares the NO HOST value
+    CHECK(pad_backlight(&pad) == 40);
+    CHECK(pad_set_brightness(&pad, 'Z', 50) == false);
 }
 
 int main(void)
 {
-    test_proto_basic_lines();
+    test_proto_v1_lines();
     test_proto_crlf();
     test_proto_no_message_until_newline();
     test_proto_empty_lines_ignored();
@@ -234,18 +478,35 @@ int main(void)
     test_proto_overflow_discards_line_then_recovers();
     test_proto_line_at_max_length_is_kept();
     test_proto_boot_noise_before_hello();
+    test_proto_hello_versions();
+    test_proto_no_mic();
+    test_proto_level();
+    test_proto_brightness();
+    test_proto_name();
+    test_proto_name_rejects_bad_input();
+    test_proto_event_untouched_without_message();
+    test_proto_negotiate();
+    test_proto_format_hello();
+    test_proto_format_boot();
 
-    test_pad_starts_no_host();
+    test_pad_starts_no_host_v1();
     test_pad_host_state_changes();
     test_pad_timeout();
-    test_pad_heartbeat_keeps_alive();
+    test_pad_no_mic_is_a_heartbeat_and_times_out();
     test_pad_no_host_tick_is_quiet();
     test_pad_timeout_across_wraparound();
-    test_pad_tap_ignored_without_host();
-    test_pad_tap_debounce();
-    test_pad_tap_does_not_change_state();
-    test_pad_first_tap_at_time_zero();
-    test_pad_tap_after_timeout_ignored();
+    test_pad_v1_press_sends_tap_and_no_release();
+    test_pad_boot_default_is_v1();
+    test_pad_v2_press_release_pair();
+    test_pad_v2_debounced_press_drops_its_release();
+    test_pad_v2_hold_keeps_release_after_host_loss();
+    test_pad_new_handshake_cancels_open_press();
+    test_pad_press_ignored_without_host_or_mic();
+    test_pad_press_does_not_change_state();
+    test_pad_first_press_at_time_zero();
+    test_pad_name();
+    test_pad_level_clamped();
+    test_pad_brightness_per_state();
 
     printf("%d checks, %d failed\n", s_checks, s_failures);
     return s_failures ? 1 : 0;

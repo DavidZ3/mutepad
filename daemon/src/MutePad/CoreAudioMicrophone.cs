@@ -20,6 +20,7 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
 
     private readonly MMDeviceEnumerator _enumerator = new();
     private MMDevice? _device;
+    private string? _name;  // name of the target, kept even while it is unplugged
     private volatile bool _stale = true;  // set from Core Audio's notification threads
     private volatile string? _targetId;
 
@@ -77,19 +78,16 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
         }
     }
 
+    /// <summary>
+    /// Name of the target mic. For a chosen mic this stays set while it is unplugged or
+    /// disabled (Windows keeps the name), so the pad can say which mic is missing.
+    /// </summary>
     public string? DeviceName
     {
         get
         {
-            try
-            {
-                return Device?.FriendlyName;
-            }
-            catch (COMException)
-            {
-                _stale = true;
-                return null;
-            }
+            _ = Device;  // resolve if stale
+            return _name;
         }
     }
 
@@ -118,6 +116,7 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
                 _stale = false;
                 _device?.Dispose();
                 _device = null;
+                _name = null;
                 try
                 {
                     string? target = _targetId;
@@ -126,11 +125,13 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
                         if (_enumerator.HasDefaultAudioEndpoint(Flow, DeviceRole))
                         {
                             _device = _enumerator.GetDefaultAudioEndpoint(Flow, DeviceRole);
+                            _name = _device.FriendlyName;
                         }
                     }
                     else
                     {
                         MMDevice d = _enumerator.GetDevice(target);
+                        _name = TryGetName(d);
                         if (d.State == DeviceState.Active && d.DataFlow == Flow)
                         {
                             _device = d;
@@ -147,6 +148,18 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
                 }
             }
             return _device;
+        }
+    }
+
+    private static string? TryGetName(MMDevice d)
+    {
+        try
+        {
+            return d.FriendlyName;
+        }
+        catch (COMException)
+        {
+            return null;  // property store unavailable for this device state
         }
     }
 

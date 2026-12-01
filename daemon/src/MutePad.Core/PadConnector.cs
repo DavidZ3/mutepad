@@ -2,18 +2,20 @@ namespace MutePad.Core;
 
 public sealed record PadConnection(IPadTransport Transport, PadSession Session);
 
-/// <summary>Finds the board: tries each candidate port and keeps the first that answers HELLO.</summary>
+/// <summary>Finds the board: tries each candidate port and keeps the first that completes a handshake.</summary>
 public sealed class PadConnector
 {
     private readonly IPortFinder _finder;
     private readonly ITransportFactory _factory;
     private readonly IClock _clock;
+    private readonly Func<PadOptions>? _options;
 
-    public PadConnector(IPortFinder finder, ITransportFactory factory, IClock clock)
+    public PadConnector(IPortFinder finder, ITransportFactory factory, IClock clock, Func<PadOptions>? options = null)
     {
         _finder = finder;
         _factory = factory;
         _clock = clock;
+        _options = options;
     }
 
     public PadConnection? TryConnect(IMicrophone mic)
@@ -32,7 +34,7 @@ public sealed class PadConnector
 
             try
             {
-                var session = new PadSession(transport, mic, _clock);
+                var session = new PadSession(transport, mic, _clock, _options);
                 if (session.Handshake())
                 {
                     return new PadConnection(transport, session);
