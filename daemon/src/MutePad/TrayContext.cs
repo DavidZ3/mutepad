@@ -21,15 +21,27 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _micMenu;
     private volatile CoreAudioMicrophone? _mic;  // created on the worker thread
     private readonly PadRunner _runner;
+    private volatile PadOptions _options;        // read by the session on the worker thread
+    private readonly ToolStripMenuItem _modeMenu;
+    private readonly ToolStripMenuItem _brightnessMenu;
+
+    private static readonly int[] BrightnessSteps = { 5, 10, 20, 30, 40, 60, 80, 100 };
 
     public TrayContext()
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        _options = _settings.ToPadOptions();
 
         _statusItem = new ToolStripMenuItem("Starting...") { Enabled = false };
         _micMenu = new ToolStripMenuItem("Microphone");
         _micMenu.DropDownItems.Add("(loading)");  // so the submenu arrow shows; filled on open
         _micMenu.DropDownOpening += (_, _) => FillMicMenu();
+        _modeMenu = new ToolStripMenuItem("Pad press");
+        _modeMenu.DropDownItems.Add("(loading)");
+        _modeMenu.DropDownOpening += (_, _) => FillModeMenu();
+        _brightnessMenu = new ToolStripMenuItem("Pad brightness");
+        _brightnessMenu.DropDownItems.Add("(loading)");
+        _brightnessMenu.DropDownOpening += (_, _) => FillBrightnessMenu();
         _autostartItem = new ToolStripMenuItem("Start with Windows", null, OnToggleAutostart)
         {
             Checked = IsAutostartEnabled(),
@@ -38,6 +50,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_statusItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_micMenu);
+        menu.Items.Add(_modeMenu);
+        menu.Items.Add(_brightnessMenu);
         menu.Items.Add(_autostartItem);
         menu.Items.Add("Quit", null, (_, _) => Quit());
 
@@ -50,7 +64,7 @@ internal sealed class TrayContext : ApplicationContext
         };
 
         var runner = _runner = new PadRunner(
-            new PadConnector(new WmiPortFinder(), new SerialTransportFactory(), new SystemClock()),
+            new PadConnector(new WmiPortFinder(), new SerialTransportFactory(), new SystemClock(), () => _options),
             () => _mic = new CoreAudioMicrophone(_settings.DeviceId));
         runner.StatusChanged += s =>
         {
@@ -142,6 +156,60 @@ internal sealed class TrayContext : ApplicationContext
                 Enabled = false,
             });
         }
+    }
+
+    private void FillModeMenu()
+    {
+        _modeMenu.DropDownItems.Clear();
+        AddModeItem("Tap to toggle", PressMode.Toggle);
+        AddModeItem("Hold to talk (push-to-talk)", PressMode.HoldToTalk);
+    }
+
+    private void AddModeItem(string text, PressMode mode)
+    {
+        _modeMenu.DropDownItems.Add(new ToolStripMenuItem(text, null, (_, _) =>
+        {
+            _settings.PressMode = mode;
+            ApplySettings($"press mode: {mode}");
+        })
+        {
+            Checked = _settings.PressMode == mode,
+        });
+    }
+
+    private void FillBrightnessMenu()
+    {
+        _brightnessMenu.DropDownItems.Clear();
+        AddBrightnessSubmenu("Live", () => _settings.BrightnessLive, v => _settings.BrightnessLive = v);
+        AddBrightnessSubmenu("Muted", () => _settings.BrightnessMuted, v => _settings.BrightnessMuted = v);
+        AddBrightnessSubmenu("No host / no mic", () => _settings.BrightnessNoHost, v => _settings.BrightnessNoHost = v);
+    }
+
+    private void AddBrightnessSubmenu(string state, Func<int> get, Action<int> set)
+    {
+        int current = get();
+        var sub = new ToolStripMenuItem($"{state} ({current}%)");
+        foreach (int step in BrightnessSteps.Union(new[] { current }).Order())
+        {
+            int value = step;
+            sub.DropDownItems.Add(new ToolStripMenuItem($"{value}%", null, (_, _) =>
+            {
+                set(value);
+                ApplySettings($"brightness {state}: {value}%");
+            })
+            {
+                Checked = value == current,
+            });
+        }
+        _brightnessMenu.DropDownItems.Add(sub);
+    }
+
+    private void ApplySettings(string what)
+    {
+        _settings.Save();
+        _options = _settings.ToPadOptions();
+        _runner.Nudge();  // the session sends changed B lines on its next pass
+        AppLog.Write($"setting changed: {what}");
     }
 
     private void SelectMic(string? id)

@@ -4,9 +4,9 @@ namespace MutePad.Core;
 /// One connected pad. The host is the source of truth: the session pushes the OS mute
 /// state on change and as a heartbeat, and turns touches into mute changes.
 ///
-/// Protocol v2 pads also get the mic name (N), brightness (B), a "no mic" state (SX) and
-/// send press/release (P/R). v1 pads get exactly the 1.0 behaviour: S0/S1 only, silence
-/// without a mic, and T for a tap. See docs/protocol.md.
+/// Protocol v2 pads also get the mic name (N), brightness (B), a "no mic" state (SX), the
+/// input level while LIVE (L), and send press/release (P/R). v1 pads get exactly the 1.0
+/// behaviour: S0/S1 only, silence without a mic, and T for a tap. See docs/protocol.md.
 /// </summary>
 public sealed class PadSession
 {
@@ -19,6 +19,10 @@ public sealed class PadSession
     private long _lastStateMs;
     private string? _lastNameLine;  // v2 only
     private PadOptions? _lastOptions;  // v2 only
+
+    private readonly LevelMeter _meter = new();  // v2, LIVE only
+    private int _lastLevel = -1;    // last L value sent; -1 = none since the pad left LIVE
+    private long _nextLevelMs;
 
     public PadSession(IPadTransport transport, IMicrophone mic, IClock clock, Func<PadOptions>? options = null)
     {
@@ -52,6 +56,7 @@ public sealed class PadSession
         _lastState = null;
         _lastNameLine = null;
         _lastOptions = null;
+        StopLevel();
 
         // A pad that reboots mid-handshake (reset pressed twice, a bouncing button) would miss
         // HELLO 2, answer the v1 fallback, and the session would be stuck on v1. Its boot
@@ -116,12 +121,55 @@ public sealed class PadSession
     public void Pump(int readTimeoutMs, WaitHandle? wake = null)
     {
         SyncPad(forceState: false);  // first call sends B, N, S right after the handshake
-        string? line = _transport.ReadLine(readTimeoutMs, wake);
+        SyncLevel();
+        string? line = _transport.ReadLine(ReadBudget(readTimeoutMs), wake);
         if (line is not null)
         {
             HandleLine(line.Trim());
         }
         SyncPad(forceState: false);
+        SyncLevel();
+    }
+
+    /// <summary>While streaming the level, don't sleep past the next sample.</summary>
+    private int ReadBudget(int readTimeoutMs)
+    {
+        if (!IsStreamingLevel)
+        {
+            return readTimeoutMs;
+        }
+        long untilSample = _nextLevelMs - _clock.NowMs;
+        return (int)Math.Clamp(untilSample, 0, readTimeoutMs);
+    }
+
+    private bool IsStreamingLevel => IsV2 && _lastState == "S0";
+
+    private void SyncLevel()
+    {
+        if (!IsStreamingLevel)
+        {
+            StopLevel();  // the pad clears its ring when it leaves LIVE
+            return;
+        }
+        long now = _clock.NowMs;
+        if (now < _nextLevelMs)
+        {
+            return;
+        }
+        int level = _meter.Sample(_mic.PeakLevel ?? 0f);
+        if (level != _lastLevel)
+        {
+            _transport.WriteLine(Protocol.Level(level));
+            _lastLevel = level;
+        }
+        _nextLevelMs = now + Protocol.LevelIntervalMs;
+    }
+
+    private void StopLevel()
+    {
+        _meter.Reset();
+        _lastLevel = -1;  // so returning to LIVE sends the current level at once
+        _nextLevelMs = 0;
     }
 
     private void HandleLine(string line)

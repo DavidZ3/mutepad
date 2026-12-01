@@ -36,7 +36,16 @@ bool pad_on_host_state(pad_t *pad, pad_host_state_t host, uint32_t now_ms)
     const bool changed = (pad->state != next);
     pad->state = next;
     pad->last_host_ms = now_ms;
+    pad->pending = false;  // the host answers every request with an S line
+    if (next != PAD_LIVE) {
+        pad->level = 0;
+    }
     return changed;
+}
+
+bool pad_waiting(const pad_t *pad, uint32_t now_ms)
+{
+    return pad->pending && (uint32_t)(now_ms - pad->pending_since_ms) >= PAD_WAIT_SHOW_MS;
 }
 
 bool pad_tick(pad_t *pad, uint32_t now_ms)
@@ -48,6 +57,7 @@ bool pad_tick(pad_t *pad, uint32_t now_ms)
     if ((uint32_t)(now_ms - pad->last_host_ms) >= PAD_HOST_TIMEOUT_MS) {
         pad->state = PAD_NO_HOST;
         pad->level = 0;
+        pad->pending = false;  // NO HOST says it all
         return true;
     }
     return false;
@@ -63,6 +73,10 @@ pad_send_t pad_on_press(pad_t *pad, uint32_t now_ms)
     }
     pad->press_seen = true;
     pad->last_press_ms = now_ms;
+    if (!pad->pending) {
+        pad->pending = true;  // keep the oldest unanswered request's start time
+        pad->pending_since_ms = now_ms;
+    }
     if (pad->proto >= 2) {
         pad->press_open = true;
         return PAD_SEND_PRESS;

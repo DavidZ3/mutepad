@@ -35,6 +35,23 @@ static lv_obj_t *s_slash_gap;  // background-coloured stroke that separates slas
 static lv_obj_t *s_slash;
 static lv_obj_t *s_warn;      // NO HOST icon
 static lv_obj_t *s_word;
+static lv_obj_t *s_name;      // controlled mic's name, scrolls when too wide
+static lv_obj_t *s_level;     // input level ring (LIVE only)
+static lv_obj_t *s_spinner;   // shown while a request is unanswered
+static lv_obj_t *s_pulse;     // edge flash on an accepted touch
+static pad_state_t s_state = PAD_NO_HOST;
+static bool s_has_name;
+
+// Rings sit just inside the panel edge.
+#define RING_INSET 3
+#define RING_SIZE  (BOARD_LCD_H_RES - 2 * RING_INSET)
+#define RING_WIDTH 7
+
+// Text below the icon. The name sits low on the round panel, so keep it narrow enough
+// that its ends stay inside the rings.
+#define WORD_Y     52
+#define NAME_Y     84
+#define NAME_WIDTH 120
 
 static lv_point_t s_stem_pts[] = {
     {CX, CRADLE_CY + CRADLE_R}, {CX, CRADLE_CY + CRADLE_R + 14},
@@ -123,7 +140,54 @@ void ui_init(lv_event_cb_t on_touch)
 
     s_word = lv_label_create(s_disc);
     lv_obj_set_style_text_font(s_word, &lv_font_montserrat_28, 0);
-    lv_obj_align(s_word, LV_ALIGN_CENTER, 0, 62);
+    lv_obj_align(s_word, LV_ALIGN_CENTER, 0, WORD_Y);
+
+    s_name = lv_label_create(s_disc);
+    lv_obj_set_style_text_font(s_name, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_opa(s_name, LV_OPA_80, 0);
+    lv_obj_set_style_text_align(s_name, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(s_name, NAME_WIDTH);
+    lv_label_set_long_mode(s_name, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_label_set_text(s_name, "");
+    lv_obj_align(s_name, LV_ALIGN_CENTER, 0, NAME_Y);
+    make_passive(s_name);
+
+    // Level ring: indicator arc grows clockwise from 12 o'clock; no background track.
+    s_level = lv_arc_create(s_disc);
+    lv_obj_set_size(s_level, RING_SIZE, RING_SIZE);
+    lv_obj_set_pos(s_level, RING_INSET, RING_INSET);
+    lv_arc_set_rotation(s_level, 270);
+    lv_arc_set_bg_angles(s_level, 0, 360);
+    lv_arc_set_range(s_level, 0, 100);
+    lv_arc_set_value(s_level, 0);
+    lv_obj_remove_style(s_level, NULL, LV_PART_KNOB);
+    lv_obj_set_style_arc_opa(s_level, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(s_level, RING_WIDTH, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(s_level, false, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_opa(s_level, LV_OPA_80, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(s_level, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_level, 0, LV_PART_MAIN);
+    make_passive(s_level);
+
+    // Waiting spinner on the same ring.
+    s_spinner = lv_spinner_create(s_disc, 1000, 60);
+    lv_obj_set_size(s_spinner, RING_SIZE, RING_SIZE);
+    lv_obj_set_pos(s_spinner, RING_INSET, RING_INSET);
+    lv_obj_set_style_arc_opa(s_spinner, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(s_spinner, RING_WIDTH, LV_PART_INDICATOR);
+    lv_obj_set_style_pad_all(s_spinner, 0, LV_PART_MAIN);
+    lv_obj_add_flag(s_spinner, LV_OBJ_FLAG_HIDDEN);
+    make_passive(s_spinner);
+
+    // Pulse: a ring border that flashes in and fades out.
+    s_pulse = lv_obj_create(s_disc);
+    lv_obj_remove_style_all(s_pulse);
+    lv_obj_set_size(s_pulse, BOARD_LCD_H_RES, BOARD_LCD_V_RES);
+    lv_obj_set_pos(s_pulse, 0, 0);
+    lv_obj_set_style_radius(s_pulse, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(s_pulse, 10, 0);
+    lv_obj_set_style_border_opa(s_pulse, LV_OPA_TRANSP, 0);
+    make_passive(s_pulse);
 
     pad_t initial;
     pad_init(&initial);
@@ -139,10 +203,51 @@ static void set_hidden(lv_obj_t *obj, bool hidden)
     }
 }
 
+static void apply_visibility(void)
+{
+    set_hidden(s_name, s_state == PAD_NO_HOST || !s_has_name);
+    set_hidden(s_level, s_state != PAD_LIVE);
+}
+
+void ui_set_name(const char *name)
+{
+    s_has_name = name[0] != '\0';
+    lv_label_set_text(s_name, name);
+    apply_visibility();
+}
+
+void ui_set_level(int level)
+{
+    lv_arc_set_value(s_level, (int16_t)level);
+}
+
+void ui_set_waiting(bool waiting)
+{
+    set_hidden(s_spinner, !waiting);
+}
+
+static void pulse_opa_cb(void *obj, int32_t v)
+{
+    lv_obj_set_style_border_opa(obj, (lv_opa_t)v, 0);
+}
+
+void ui_pulse(void)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_pulse);
+    lv_anim_set_exec_cb(&a, pulse_opa_cb);
+    lv_anim_set_values(&a, LV_OPA_COVER, LV_OPA_TRANSP);
+    lv_anim_set_time(&a, 250);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);  // restarting replaces a running pulse on the same object
+}
+
 void ui_show(const pad_t *pad)
 {
     const pad_state_t state = pad->state;
     const look_t *look = &LOOKS[state];
+    s_state = state;
     const lv_color_t bg = lv_color_hex(look->bg);
     const lv_color_t fg = lv_color_hex(look->fg);
 
@@ -155,12 +260,18 @@ void ui_show(const pad_t *pad)
     lv_obj_set_style_line_color(s_slash, fg, 0);
     lv_obj_set_style_text_color(s_warn, fg, 0);
     lv_obj_set_style_text_color(s_word, fg, 0);
+    lv_obj_set_style_text_color(s_name, fg, 0);
+    lv_obj_set_style_arc_color(s_level, fg, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(s_spinner, fg, LV_PART_INDICATOR);
+    lv_obj_set_style_border_color(s_pulse, fg, 0);
 
     set_hidden(s_mic, state == PAD_NO_HOST);
     set_hidden(s_slash_gap, state != PAD_MUTED);
     set_hidden(s_slash, state != PAD_MUTED);
     set_hidden(s_warn, state != PAD_NO_HOST);
     lv_label_set_text(s_word, look->word);
+    lv_arc_set_value(s_level, (int16_t)pad->level);
+    apply_visibility();
 
     board_set_backlight(pad_backlight(pad));
 }

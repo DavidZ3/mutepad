@@ -53,6 +53,9 @@ public interface IMicrophone
     /// </summary>
     string? DeviceName { get; }
 
+    /// <summary>Current input peak, 0..1 (linear amplitude), or null when unavailable.</summary>
+    float? PeakLevel { get; }
+
     /// <summary>
     /// Raised (on any thread) when the mute state or the device may have changed. Listeners
     /// should only signal; the state is read back on the runner thread.

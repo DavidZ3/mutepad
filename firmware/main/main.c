@@ -27,6 +27,7 @@
 // Guarded by the LVGL port lock: touched from the LVGL task (touches, tick timer)
 // and from the link task (host messages).
 static pad_t s_pad;
+static bool s_waiting_shown;
 
 static uint32_t now_ms(void)
 {
@@ -64,9 +65,14 @@ static void link_send_touch(pad_send_t what)
 static void on_touch(lv_event_t *e)
 {
     switch (lv_event_get_code(e)) {
-    case LV_EVENT_PRESSED:
-        link_send_touch(pad_on_press(&s_pad, now_ms()));
+    case LV_EVENT_PRESSED: {
+        const pad_send_t what = pad_on_press(&s_pad, now_ms());
+        if (what != PAD_SEND_NONE) {
+            ui_pulse();  // the touch counted; the screen changes when the host answers
+        }
+        link_send_touch(what);
         break;
+    }
     case LV_EVENT_RELEASED:
     case LV_EVENT_PRESS_LOST:
         link_send_touch(pad_on_release(&s_pad));
@@ -77,11 +83,23 @@ static void on_touch(lv_event_t *e)
 }
 
 // LVGL task, lock held.
+static void update_waiting(uint32_t now)
+{
+    const bool waiting = pad_waiting(&s_pad, now);
+    if (waiting != s_waiting_shown) {
+        s_waiting_shown = waiting;
+        ui_set_waiting(waiting);
+    }
+}
+
+// LVGL task, lock held.
 static void on_pad_tick(lv_timer_t *t)
 {
-    if (pad_tick(&s_pad, now_ms())) {
+    const uint32_t now = now_ms();
+    if (pad_tick(&s_pad, now)) {
         ui_show(&s_pad);
     }
+    update_waiting(now);
 }
 
 // Link task. Takes the LVGL lock for anything that touches s_pad or the screen.
@@ -114,13 +132,19 @@ static void handle_message(const proto_event_t *ev)
         if (pad_on_host_state(&s_pad, host, now)) {
             ui_show(&s_pad);
         }
+        update_waiting(now);  // any S line answers a pending request
         break;
     }
     case PROTO_NAME:
-        pad_set_name(&s_pad, ev->text);  // shown on screen in a later step
+        if (pad_set_name(&s_pad, ev->text)) {
+            ui_set_name(s_pad.name);
+        }
         break;
     case PROTO_LEVEL:
-        pad_set_level(&s_pad, ev->value);  // drawn as a ring in a later step
+        if (s_pad.state == PAD_LIVE) {
+            pad_set_level(&s_pad, ev->value);
+            ui_set_level(s_pad.level);
+        }
         break;
     case PROTO_BRIGHTNESS:
         if (pad_set_brightness(&s_pad, ev->which, ev->value)) {

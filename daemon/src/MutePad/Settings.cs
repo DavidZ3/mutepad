@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using MutePad.Core;
 
 namespace MutePad;
 
@@ -8,9 +10,23 @@ internal sealed class Settings
     /// <summary>Core Audio endpoint ID of the mic to control; null means the Windows default communications mic.</summary>
     public string? DeviceId { get; set; }
 
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public PressMode PressMode { get; set; } = PadOptions.Default.Mode;
+
+    public int BrightnessLive { get; set; } = PadOptions.Default.BrightnessLive;
+    public int BrightnessMuted { get; set; } = PadOptions.Default.BrightnessMuted;
+    public int BrightnessNoHost { get; set; } = PadOptions.Default.BrightnessNoHost;
+
+    public PadOptions ToPadOptions() => new(
+        PressMode,
+        Math.Clamp(BrightnessLive, 0, 100),
+        Math.Clamp(BrightnessMuted, 0, 100),
+        Math.Clamp(BrightnessNoHost, 0, 100));
+
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MutePad", "settings.json");
 
+    /// <summary>Missing keys (e.g. a 1.0 settings file) keep their defaults.</summary>
     public static Settings Load()
     {
         try

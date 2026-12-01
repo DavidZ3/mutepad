@@ -68,6 +68,9 @@ public sealed class PadRunner
         _wake.Set();
     }
 
+    /// <summary>Wake the loop so changed settings reach the pad now. Safe from any thread.</summary>
+    public void Nudge() => _wake.Set();
+
     public void Run(CancellationToken ct)
     {
         using var cancelWake = ct.Register(() => _wake.Set());

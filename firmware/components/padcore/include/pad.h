@@ -14,6 +14,7 @@
 
 #define PAD_HOST_TIMEOUT_MS 3000u  // no state line for this long -> NO_HOST
 #define PAD_TAP_DEBOUNCE_MS 300u   // ignore presses this soon after an accepted one
+#define PAD_WAIT_SHOW_MS    500u   // unanswered request this old -> show "waiting"
 
 #define PAD_DEFAULT_BL_LIVE    12
 #define PAD_DEFAULT_BL_MUTED   80
@@ -47,6 +48,8 @@ typedef struct {
     uint32_t last_press_ms;
     bool press_seen;
     bool press_open;           // an accepted v2 press still waiting for its release
+    bool pending;              // a request (T or P) the host hasn't answered with an S line yet
+    uint32_t pending_since_ms;
     int level;                 // 0..100, last L line
     uint8_t brightness[3];     // [0] live, [1] muted, [2] no host / no mic
     char name[PROTO_MAX_NAME + 1];
@@ -58,15 +61,21 @@ void pad_init(pad_t *pad);
 // Host completed a handshake at this negotiated version.
 void pad_on_hello(pad_t *pad, int version);
 
-// Host reported its state (S0 / S1 / SX). Refreshes the heartbeat.
+// Host reported its state (S0 / S1 / SX). Refreshes the heartbeat, answers any pending
+// request, and clears the level when leaving LIVE.
 // Returns true if the displayed state changed.
 bool pad_on_host_state(pad_t *pad, pad_host_state_t host, uint32_t now_ms);
 
 // Periodic check. Returns true if the state changed (the host timed out).
 bool pad_tick(pad_t *pad, uint32_t now_ms);
 
+// True while a request has gone unanswered for PAD_WAIT_SHOW_MS or more (tap feedback).
+bool pad_waiting(const pad_t *pad, uint32_t now_ms);
+
 // Finger down / finger up. Presses are dropped without a host or mic, and debounced.
 // A release is reported only for a press that was accepted, so P/R always pair up.
+// An accepted press starts a pending request (releases don't: in toggle mode the host
+// sends nothing for a release).
 pad_send_t pad_on_press(pad_t *pad, uint32_t now_ms);
 pad_send_t pad_on_release(pad_t *pad);
 

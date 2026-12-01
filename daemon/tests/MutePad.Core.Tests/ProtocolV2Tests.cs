@@ -223,7 +223,7 @@ public class PadSessionV2Tests
         _session.Pump(100);
         Connect();
         _session.Pump(100);
-        Assert.Equal(new[] { "BL12", "BM80", "BN30", "NMicrophone (2- USB Audio CODEC )", "S0" }, _board.Written);
+        Assert.Equal(new[] { "BL12", "BM80", "BN30", "NMicrophone (2- USB Audio CODEC )", "S0", "L0" }, _board.Written);
     }
 }
 

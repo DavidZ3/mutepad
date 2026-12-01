@@ -29,7 +29,12 @@ public static class Protocol
     public const int HandshakeV2TimeoutMs = 500;
     public const int HandshakeTimeoutMs = 1500;
 
+    /// <summary>L lines: at most one per interval (20 per second), only while LIVE.</summary>
+    public const int LevelIntervalMs = 50;
+
     public static string State(bool muted) => muted ? "S1" : "S0";
+
+    public static string Level(int level) => "L" + Math.Clamp(level, 0, 100).ToString(CultureInfo.InvariantCulture);
 
     public static string Name(string? deviceName) => "N" + PadText.ToAscii(deviceName, MaxNameLength);
 

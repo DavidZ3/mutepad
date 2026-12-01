@@ -103,6 +103,22 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
         }
     }
 
+    public float? PeakLevel
+    {
+        get
+        {
+            try
+            {
+                return Device?.AudioMeterInformation.MasterPeakValue;
+            }
+            catch (COMException)
+            {
+                _stale = true;
+                return null;
+            }
+        }
+    }
+
     public void SetMuted(bool muted)
     {
         try

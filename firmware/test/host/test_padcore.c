@@ -468,6 +468,106 @@ static void test_pad_brightness_per_state(void)
     CHECK(pad_set_brightness(&pad, 'Z', 50) == false);
 }
 
+/* ---------- tap feedback: pending / waiting ---------- */
+
+static void test_pad_answered_request_never_shows_waiting(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_hello(&pad, 2);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_on_press(&pad, 1000);
+    CHECK(pad.pending == true);
+    CHECK(pad_waiting(&pad, 1000 + PAD_WAIT_SHOW_MS - 1) == false);
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 1030);  // host answered
+    CHECK(pad.pending == false);
+    CHECK(pad_waiting(&pad, 1000 + PAD_WAIT_SHOW_MS + 100) == false);
+}
+
+static void test_pad_unanswered_request_shows_waiting_after_500ms(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_on_press(&pad, 1000);  // v1: T
+    CHECK(pad_waiting(&pad, 1000 + PAD_WAIT_SHOW_MS - 1) == false);
+    CHECK(pad_waiting(&pad, 1000 + PAD_WAIT_SHOW_MS) == true);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 1000 + PAD_WAIT_SHOW_MS + 50);  // even an unchanged S answers
+    CHECK(pad_waiting(&pad, 1000 + PAD_WAIT_SHOW_MS + 60) == false);
+}
+
+static void test_pad_release_does_not_start_pending(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_hello(&pad, 2);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_on_press(&pad, 1000);
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 1020);
+    pad_on_release(&pad);  // toggle mode: host sends nothing for R
+    CHECK(pad.pending == false);
+    CHECK(pad_waiting(&pad, 5000) == false);
+}
+
+static void test_pad_ignored_or_debounced_press_starts_no_pending(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_press(&pad, 100);  // no host
+    CHECK(pad.pending == false);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 200);
+    pad_on_press(&pad, 300);
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 320);
+    pad_on_press(&pad, 400);  // debounced (< 300 ms after 300)
+    CHECK(pad.pending == false);
+}
+
+static void test_pad_pending_keeps_oldest_start(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_on_press(&pad, 1000);
+    pad_on_press(&pad, 1400);  // second unanswered request
+    CHECK(pad_waiting(&pad, 1000 + PAD_WAIT_SHOW_MS) == true);
+}
+
+static void test_pad_timeout_clears_pending(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_on_press(&pad, 1000);
+    pad_tick(&pad, PAD_HOST_TIMEOUT_MS + 10);
+    CHECK(pad.state == PAD_NO_HOST);
+    CHECK(pad_waiting(&pad, PAD_HOST_TIMEOUT_MS + 20) == false);
+}
+
+static void test_pad_waiting_across_wraparound(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0xFFFFFF00u);
+    pad_on_press(&pad, 0xFFFFFF00u);
+    CHECK(pad_waiting(&pad, 0xFFFFFF00u + 100u) == false);
+    CHECK(pad_waiting(&pad, 0xFFFFFF00u + PAD_WAIT_SHOW_MS) == true);
+}
+
+static void test_pad_level_cleared_when_leaving_live(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_set_level(&pad, 70);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 10);
+    CHECK(pad.level == 70);  // still live: kept
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 20);
+    CHECK(pad.level == 0);
+    pad_set_level(&pad, 40);  // stale L arriving after the change
+    pad_on_host_state(&pad, PAD_HOST_NO_MIC, 30);
+    CHECK(pad.level == 0);
+}
+
 int main(void)
 {
     test_proto_v1_lines();
@@ -507,6 +607,14 @@ int main(void)
     test_pad_name();
     test_pad_level_clamped();
     test_pad_brightness_per_state();
+    test_pad_answered_request_never_shows_waiting();
+    test_pad_unanswered_request_shows_waiting_after_500ms();
+    test_pad_release_does_not_start_pending();
+    test_pad_ignored_or_debounced_press_starts_no_pending();
+    test_pad_pending_keeps_oldest_start();
+    test_pad_timeout_clears_pending();
+    test_pad_waiting_across_wraparound();
+    test_pad_level_cleared_when_leaving_live();
 
     printf("%d checks, %d failed\n", s_checks, s_failures);
     return s_failures ? 1 : 0;

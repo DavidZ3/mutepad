@@ -265,6 +265,7 @@ public class PadRunnerTests
     {
         public bool? IsMuted => false;
         public string? DeviceName => "x";
+        public float? PeakLevel => 0f;
         public bool Disposed { get; private set; }
 
         public void SetMuted(bool muted)
