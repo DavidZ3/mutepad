@@ -9,10 +9,12 @@ namespace MutePad.Core;
 /// </summary>
 public static class Protocol
 {
-    public const int Version = 2;
+    public const int Version = 3;
 
     public const string HelloV1 = "HELLO";
-    public const string HelloV2 = "HELLO 2";
+
+    /// <summary>First handshake attempt: our highest version. v2+ pads answer with the lower of the two.</summary>
+    public const string HelloVersioned = "HELLO 3";
     public const string HelloReplyV1 = "MUTEPAD v1";
     public const string ReplyPrefix = "MUTEPAD v";
     public const string BootPrefix = "MUTEPAD boot";
@@ -40,6 +42,24 @@ public static class Protocol
 
     public static string Brightness(char state, int percent) =>
         $"B{state}{Math.Clamp(percent, 0, 100).ToString(CultureInfo.InvariantCulture)}";
+
+    // ---------- v3 ----------
+
+    public const string Clip = "K";
+
+    /// <summary>-0.1 dBFS as a linear peak: at or above this the mic is clipping.</summary>
+    public const float ClipPeak = 0.98855f;
+
+    /// <summary>While clipping continues, send K at most this often.</summary>
+    public const int ClipIntervalMs = 250;
+
+    /// <summary>Colours for one screen: 'L' live, 'M' muted, 'N' no host, 'X' no mic.</summary>
+    public static string Colors(char screen, int bg, int fg) =>
+        $"C{screen}{bg & 0xFFFFFF:X6}{fg & 0xFFFFFF:X6}";
+
+    /// <summary>Quarter turns clockwise, 0..3.</summary>
+    public static string Rotation(int quarterTurns) =>
+        "O" + (((quarterTurns % 4) + 4) % 4).ToString(CultureInfo.InvariantCulture);
 }
 
 /// <summary>What the pad said about itself in the handshake.</summary>

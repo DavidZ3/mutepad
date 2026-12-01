@@ -19,7 +19,7 @@ public class PadSessionTests
     public void Handshake_with_v1_pad_falls_back_after_trying_v2()
     {
         Assert.True(_session.Handshake());
-        Assert.Equal(new[] { Protocol.HelloV2, Protocol.HelloV1 }, _board.Written);
+        Assert.Equal(new[] { Protocol.HelloVersioned, Protocol.HelloV1 }, _board.Written);
         Assert.Equal(1, _session.Info!.Version);
     }
 

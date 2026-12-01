@@ -1,0 +1,217 @@
+using MutePad.Core;
+
+namespace MutePad.Core.Tests;
+
+/// <summary>Session behaviour against a 3.0 (protocol v3) pad, and v3 features withheld from v2 pads.</summary>
+public class PadSessionV3Tests
+{
+    private readonly FakeClock _clock = new();
+    private readonly FakeMic _mic = new() { DeviceName = "Mic" };
+    private PadOptions _options = PadOptions.Default;
+
+    private (FakeTransport Board, PadSession Session) Connect(int padVersion)
+    {
+        var board = new FakeTransport(_clock) { PadVersion = padVersion, Firmware = "3.0.0" };
+        var session = new PadSession(board, _mic, _clock, () => _options);
+        Assert.True(session.Handshake());
+        board.Written.Clear();
+        return (board, session);
+    }
+
+    private static List<string> Lines(FakeTransport b, char prefix) =>
+        b.Written.Where(w => w.Length > 0 && w[0] == prefix).ToList();
+
+    [Fact]
+    public void Handshake_negotiates_v3_with_a_v3_pad_and_v2_with_a_v2_pad()
+    {
+        var (_, v3) = Connect(3);
+        Assert.Equal(3, v3.Info!.Version);
+        var (_, v2) = Connect(2);
+        Assert.Equal(2, v2.Info!.Version);
+    }
+
+    [Fact]
+    public void After_handshake_sends_B_then_C_then_O_then_N_then_S()
+    {
+        _mic.IsMuted = true;
+        _options = _options with { Theme = PadTheme.Midnight, Rotation = 2 };
+        var (board, session) = Connect(3);
+        session.Pump(100);
+        var expected = new List<string> { "BL12", "BM80", "BN30" };
+        expected.AddRange(PadTheme.Midnight.ToLines());
+        expected.AddRange(new[] { "O2", "NMic", "S1" });
+        Assert.Equal(expected, board.Written);
+    }
+
+    [Fact]
+    public void Default_options_send_the_classic_theme_and_no_rotation()
+    {
+        var (board, session) = Connect(3);
+        session.Pump(100);
+        Assert.Equal(PadTheme.Classic.ToLines(), Lines(board, 'C'));
+        Assert.Equal(new[] { "O0" }, Lines(board, 'O'));
+    }
+
+    [Fact]
+    public void V2_pad_gets_no_theme_rotation_or_clip()
+    {
+        _options = _options with { Theme = PadTheme.HighContrast, Rotation = 1 };
+        _mic.PeakLevel = 1f;
+        var (board, session) = Connect(2);
+        for (int i = 0; i < 20; i++)
+        {
+            session.Pump(100);
+        }
+        Assert.Empty(Lines(board, 'C'));
+        Assert.Empty(Lines(board, 'O'));
+        Assert.DoesNotContain("K", board.Written);
+        Assert.NotEmpty(Lines(board, 'L'));  // v2 still streams the level
+    }
+
+    [Fact]
+    public void Changing_the_theme_resends_only_the_colours()
+    {
+        var (board, session) = Connect(3);
+        session.Pump(100);
+        board.Written.Clear();
+        _options = _options with { Theme = PadTheme.ColorBlindSafe };
+        session.Pump(100);
+        Assert.Equal(PadTheme.ColorBlindSafe.ToLines(), Lines(board, 'C'));
+        Assert.Empty(Lines(board, 'B'));
+        Assert.Empty(Lines(board, 'O'));
+    }
+
+    [Fact]
+    public void Changing_rotation_resends_only_the_rotation()
+    {
+        var (board, session) = Connect(3);
+        session.Pump(100);
+        board.Written.Clear();
+        _options = _options with { Rotation = 3 };
+        session.Pump(100);
+        Assert.Equal(new[] { "O3" }, Lines(board, 'O'));
+        Assert.Empty(Lines(board, 'C'));
+        Assert.Empty(Lines(board, 'B'));
+    }
+
+    [Fact]
+    public void Changing_brightness_resends_only_brightness()
+    {
+        var (board, session) = Connect(3);
+        session.Pump(100);
+        board.Written.Clear();
+        _options = _options with { BrightnessMuted = 50 };
+        session.Pump(100);
+        Assert.Equal(new[] { "BL12", "BM50", "BN30" }, Lines(board, 'B'));
+        Assert.Empty(Lines(board, 'C'));
+        Assert.Empty(Lines(board, 'O'));
+    }
+
+    [Fact]
+    public void Clipping_sends_K_at_most_every_250ms()
+    {
+        _mic.PeakLevel = 1f;
+        var (board, session) = Connect(3);
+        long start = _clock.NowMs;
+        while (_clock.NowMs - start < 1000)
+        {
+            session.Pump(500);  // samples every 50 ms
+        }
+        int k = board.Written.Count(w => w == "K");
+        Assert.InRange(k, 4, 5);  // t = 0, 250, 500, 750 (and 1000 at the edge)
+    }
+
+    [Fact]
+    public void Clip_uses_the_raw_peak_threshold()
+    {
+        _mic.PeakLevel = 0.98f;  // about -0.18 dBFS: loud, not clipping
+        var (board, session) = Connect(3);
+        for (int i = 0; i < 10; i++)
+        {
+            session.Pump(500);
+        }
+        Assert.DoesNotContain("K", board.Written);
+        _mic.PeakLevel = Protocol.ClipPeak;
+        session.Pump(500);
+        Assert.Contains("K", board.Written);
+    }
+
+    [Fact]
+    public void No_clip_while_muted()
+    {
+        _mic.IsMuted = true;
+        _mic.PeakLevel = 1f;
+        var (board, session) = Connect(3);
+        for (int i = 0; i < 10; i++)
+        {
+            session.Pump(500);
+        }
+        Assert.DoesNotContain("K", board.Written);
+    }
+
+    [Fact]
+    public void Clip_after_unmuting_is_sent_at_once()
+    {
+        _mic.PeakLevel = 1f;
+        var (board, session) = Connect(3);
+        session.Pump(500);
+        _mic.IsMuted = true;
+        session.Pump(500);
+        board.Written.Clear();
+        _mic.IsMuted = false;  // within 250 ms of the last K, but the clip state was reset
+        session.Pump(500);
+        Assert.Contains("K", board.Written);
+    }
+}
+
+public class PadThemeTests
+{
+    [Fact]
+    public void Colour_lines_are_uppercase_hex_in_L_M_N_X_order()
+    {
+        var lines = PadTheme.Classic.ToLines().ToList();
+        Assert.Equal(new[] { "CL1E7B34FFFFFF", "CMD0021BFFFFFF", "CNE69500000000", "CX3D4A66C8D0E0" }, lines);
+        Assert.All(lines, l => Assert.Equal(14, l.Length));
+    }
+
+    [Fact]
+    public void Classic_matches_the_pads_built_in_colours()
+    {
+        // firmware/components/padcore/include/pad.h PAD_DEFAULT_BG_* / PAD_DEFAULT_FG_*
+        Assert.Equal(new ScreenColors(0x1E7B34, 0xFFFFFF), PadTheme.Classic.Live);
+        Assert.Equal(new ScreenColors(0xD0021B, 0xFFFFFF), PadTheme.Classic.Muted);
+        Assert.Equal(new ScreenColors(0xE69500, 0x000000), PadTheme.Classic.NoHost);
+        Assert.Equal(new ScreenColors(0x3D4A66, 0xC8D0E0), PadTheme.Classic.NoMic);
+    }
+
+    [Fact]
+    public void Built_in_themes_have_unique_names_and_lookup_falls_back_to_classic()
+    {
+        Assert.Equal(PadTheme.BuiltIn.Count, PadTheme.BuiltIn.Select(t => t.Name).Distinct().Count());
+        Assert.Same(PadTheme.Midnight, PadTheme.ByName("midnight"));
+        Assert.Same(PadTheme.Classic, PadTheme.ByName("no such theme"));
+        Assert.Same(PadTheme.Classic, PadTheme.ByName(null));
+    }
+
+    [Theory]
+    [InlineData(0, "O0")]
+    [InlineData(3, "O3")]
+    [InlineData(4, "O0")]
+    [InlineData(-1, "O3")]
+    public void Rotation_line_wraps_to_quarter_turns(int turns, string expected)
+    {
+        Assert.Equal(expected, Protocol.Rotation(turns));
+    }
+
+    [Fact]
+    public void Colours_mask_to_24_bits()
+    {
+        Assert.Equal("CL00000100FF00", Protocol.Colors('L', 0x7F000001, 0x0000FF00));
+    }
+
+    [Fact]
+    public void Clip_threshold_is_minus_0_1_dBFS()
+    {
+        Assert.Equal(-0.1, 20 * Math.Log10(Protocol.ClipPeak), 3);
+    }
+}

@@ -25,6 +25,8 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _modeMenu;
     private readonly ToolStripMenuItem _brightnessMenu;
     private readonly ToolStripMenuItem _updateMenu;
+    private readonly ToolStripMenuItem _themeMenu;
+    private readonly ToolStripMenuItem _rotationMenu;
     private PadStatus? _status;   // UI thread
     private bool _updating;       // UI thread
     private byte[]? _bundled;     // loaded on first use
@@ -47,6 +49,12 @@ internal sealed class TrayContext : ApplicationContext
         _brightnessMenu = new ToolStripMenuItem("Pad brightness");
         _brightnessMenu.DropDownItems.Add("(loading)");
         _brightnessMenu.DropDownOpening += (_, _) => FillBrightnessMenu();
+        _themeMenu = new ToolStripMenuItem("Pad theme");
+        _themeMenu.DropDownItems.Add("(loading)");
+        _themeMenu.DropDownOpening += (_, _) => FillThemeMenu();
+        _rotationMenu = new ToolStripMenuItem("Pad orientation");
+        _rotationMenu.DropDownItems.Add("(loading)");
+        _rotationMenu.DropDownOpening += (_, _) => FillRotationMenu();
         _updateMenu = new ToolStripMenuItem("Update pad firmware");
         _updateMenu.DropDownItems.Add("(loading)");
         _updateMenu.DropDownOpening += (_, _) => FillUpdateMenu();
@@ -60,6 +68,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_micMenu);
         menu.Items.Add(_modeMenu);
         menu.Items.Add(_brightnessMenu);
+        menu.Items.Add(_themeMenu);
+        menu.Items.Add(_rotationMenu);
         menu.Items.Add(_updateMenu);
         menu.Items.Add(_autostartItem);
         menu.Items.Add("Quit", null, (_, _) => Quit());
@@ -337,6 +347,46 @@ internal sealed class TrayContext : ApplicationContext
             });
         }
         _brightnessMenu.DropDownItems.Add(sub);
+    }
+
+    /// <summary>v3 settings need 3.0 pad firmware; say so in the menu instead of failing silently.</summary>
+    private string V3Note => _status?.Pad is { Version: < 3 } ? " (needs pad firmware 3.0)" : "";
+
+    private void FillThemeMenu()
+    {
+        _themeMenu.DropDownItems.Clear();
+        string current = PadTheme.ByName(_settings.Theme).Name;
+        foreach (PadTheme theme in PadTheme.BuiltIn)
+        {
+            string name = theme.Name;
+            _themeMenu.DropDownItems.Add(new ToolStripMenuItem(name + (name == current ? V3Note : ""), null, (_, _) =>
+            {
+                _settings.Theme = name;
+                ApplySettings($"theme: {name}");
+            })
+            {
+                Checked = name == current,
+            });
+        }
+    }
+
+    private void FillRotationMenu()
+    {
+        _rotationMenu.DropDownItems.Clear();
+        string[] labels = { "Normal", "Rotated 90° clockwise", "Upside down", "Rotated 90° anticlockwise" };
+        int current = ((_settings.Rotation % 4) + 4) % 4;
+        for (int i = 0; i < 4; i++)
+        {
+            int turns = i;
+            _rotationMenu.DropDownItems.Add(new ToolStripMenuItem(labels[i] + (i == current ? V3Note : ""), null, (_, _) =>
+            {
+                _settings.Rotation = turns;
+                ApplySettings($"rotation: {turns * 90} degrees");
+            })
+            {
+                Checked = i == current,
+            });
+        }
     }
 
     private void ApplySettings(string what)

@@ -62,9 +62,12 @@ internal sealed class FakeTransport : IPadTransport
         {
             _incoming.Enqueue(Protocol.HelloReplyV1);
         }
-        else if (line == Protocol.HelloV2 && PadVersion >= 2)
+        else if (line.StartsWith("HELLO ", StringComparison.Ordinal) && PadVersion >= 2
+                 && int.TryParse(line.AsSpan(6), out int requested))
         {
-            _incoming.Enqueue($"MUTEPAD v2 fw={Firmware} board=ws-s3-lcd-1.28");
+            // like the firmware: answer with the lower of the two versions
+            int version = Math.Min(requested, PadVersion);
+            _incoming.Enqueue($"MUTEPAD v{version} fw={Firmware} board=ws-s3-lcd-1.28");
         }
     }
 
