@@ -1,0 +1,18 @@
+# ESP-IDF
+firmware/**/build/
+firmware/**/managed_components/
+firmware/**/sdkconfig.old
+firmware/**/dependencies.lock.bak
+
+# .NET
+daemon/**/bin/
+daemon/**/obj/
+*.user
+.vs/
+publish/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
