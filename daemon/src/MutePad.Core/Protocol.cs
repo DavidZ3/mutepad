@@ -56,6 +56,10 @@ public static class Protocol
     /// <summary>While clipping continues, send K at most this often.</summary>
     public const int ClipIntervalMs = 250;
 
+    /// <summary>Mic level marker: the ring level (0..100) the input tops out at; 100 hides it.</summary>
+    public static string Ceiling(int level) =>
+        "G" + Math.Clamp(level, 0, 100).ToString(CultureInfo.InvariantCulture);
+
     /// <summary>Colours for one screen: 'L' live, 'M' muted, 'N' no host, 'X' no mic.</summary>
     public static string Colors(char screen, int bg, int fg) =>
         $"C{screen}{bg & 0xFFFFFF:X6}{fg & 0xFFFFFF:X6}";

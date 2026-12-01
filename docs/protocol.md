@@ -184,14 +184,15 @@ and resets the pad. After that it runs a fresh handshake to confirm the new `fw`
 
 ## Version 3 (MutePad 3.0, in development)
 
-Version 3 adds colour themes, screen rotation and a clip indicator. Everything in versions 1
+Version 3 adds colour themes, screen rotation, a clip indicator and a mic level marker. Everything in versions 1
 and 2 still works unchanged, and the compatibility rules are the same as for version 2: the host
 sends `HELLO 3`, a v3 pad replies `MUTEPAD v3 fw=... board=...`, a v2 pad replies
 `MUTEPAD v2 ...` (the lower of the two versions), and a v1 pad ignores it (the host then falls
 back as in version 2). New lines are sent only to v3 pads.
 
 **After a v3 handshake** the host sends, in this order: `B` lines, `C` lines, `O`, `N`, `S`. Then
-it streams `L` (and `K` when clipping) and keeps the 1 s `S` heartbeat.
+it streams `L` (with `G` when the mic level changes, and `K` when clipping) and keeps the 1 s `S`
+heartbeat.
 
 ### Host → pad (v3)
 
@@ -200,6 +201,7 @@ it streams `L` (and `K` when clipping) and keeps the 1 s `S` heartbeat.
 | `C<state><bg><fg>` | `CL1E7B34FFFFFF` | Colours for one screen: `L` live, `M` muted, `N` no host, `X` no mic. `bg` and `fg` are 6 hex digits (RRGGBB, upper or lower case). |
 | `O<rot>` | `O1` | Screen rotation in quarter turns clockwise, `0` to `3`. |
 | `K` | `K` | The mic clipped (peak at or above -0.1 dBFS) just now. |
+| `G<0-100>` | `G72` | Mic level marker: the ring level the input tops out at. `100` hides it. |
 
 **`C`: colours.** A theme is just four `C` lines; the theme names live on the host. The pad
 keeps colours in RAM, like brightness, and uses its built-in colours until it receives a `C`
@@ -216,6 +218,12 @@ above -0.1 dBFS, at most once every 250 ms while clipping continues. When Window
 level in software, the peak meter reads after that gain, so the threshold is scaled by it (at a
 50 % gain a clipping input reads about 0.5). Below -40 dB of software gain the host doesn't send `K`. The pad shows a clip warning for
 1.5 s after the last `K`, in LIVE only. `K` is not a heartbeat.
+
+**`G`: mic level marker.** When Windows applies the mic level in software, the loudest input
+(full scale) shows on the ring at that gain, so the bar can't pass it. The host sends that
+position, on the same scale as `L`, while it streams `L` and whenever it changes; the pad draws
+a faint tick on the ring there, in LIVE only. `100` (no software gain to show) hides it. The pad
+forgets the marker on each `HELLO`, so a host that never sends `G` shows none.
 
 ---
 

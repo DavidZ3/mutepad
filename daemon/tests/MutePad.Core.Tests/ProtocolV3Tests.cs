@@ -153,6 +153,38 @@ public class PadSessionV3Tests
     }
 
     [Fact]
+    public void Mic_level_marker_is_sent_in_LIVE_and_when_the_level_changes()
+    {
+        _mic.PeakGain = 1f;
+        var (board, session) = Connect(3);
+        session.Pump(500);
+        Assert.Equal(new[] { "G100" }, Lines(board, 'G'));  // full gain: nothing to mark
+
+        _mic.PeakGain = 0.5f;  // -6 dB on a -60..0 dB ring = 90
+        for (int i = 0; i < 4; i++)
+        {
+            session.Pump(500);
+        }
+        Assert.Equal(new[] { "G100", "G90" }, Lines(board, 'G'));
+
+        _mic.PeakGain = 4f;  // a boost above 0 dB: the meter still tops out at full scale
+        session.Pump(500);
+        Assert.Equal(new[] { "G100", "G90", "G100" }, Lines(board, 'G'));
+    }
+
+    [Fact]
+    public void Mic_level_marker_is_v3_only()
+    {
+        _mic.PeakGain = 0.5f;
+        var (board, session) = Connect(2);
+        for (int i = 0; i < 4; i++)
+        {
+            session.Pump(500);
+        }
+        Assert.Empty(Lines(board, 'G'));
+    }
+
+    [Fact]
     public void No_clip_when_the_mic_level_is_nearly_zero()
     {
         _mic.PeakGain = 0.005f;

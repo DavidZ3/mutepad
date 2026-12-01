@@ -22,6 +22,10 @@ void ui_set_name(const char *name);
 // Input level ring around the edge, 0..100. Only visible in LIVE.
 void ui_set_level(int level);
 
+// Mic level marker: a faint tick on the ring at the highest level the mic can reach
+// (0..100). 100 hides it. Only visible in LIVE.
+void ui_set_ceiling(int ceiling);
+
 // Spinner ring while a request is unanswered for too long (tap feedback).
 void ui_set_waiting(bool waiting);
 

@@ -164,8 +164,19 @@ public sealed class PadSession
             _transport.WriteLine(Protocol.Level(level));
             _lastLevel = level;
         }
+        float ceiling = CeilingPeak();
+        if (IsV3)
+        {
+            // v3: mark where the bar tops out (the mic level), when that changes
+            int ceilingLevel = LevelMeter.ToLevel(ceiling);
+            if (ceilingLevel != _lastCeiling)
+            {
+                _transport.WriteLine(Protocol.Ceiling(ceilingLevel));
+                _lastCeiling = ceilingLevel;
+            }
+        }
         // v3: flag clipping at the input, rate-limited while it continues
-        if (IsV3 && IsClipping(peak) && (_lastClipMs is null || now - _lastClipMs >= Protocol.ClipIntervalMs))
+        if (IsV3 && IsClipping(peak, ceiling) && (_lastClipMs is null || now - _lastClipMs >= Protocol.ClipIntervalMs))
         {
             _transport.WriteLine(Protocol.Clip);
             _lastClipMs = now;
@@ -179,22 +190,20 @@ public sealed class PadSession
         _lastLevel = -1;  // so returning to LIVE sends the current level at once
         _nextLevelMs = 0;
         _lastClipMs = null;
+        _lastCeiling = -1;  // resend on returning to LIVE (the pad keeps it, but cheaply safe)
     }
 
     private long? _lastClipMs;
+    private int _lastCeiling = -1;
 
-    // The meter reads after any software mic level, so a clipping input reads as the gain
-    // (e.g. about 0.5 at a 54 % slider), not as full scale. Below the floor the signal is
+    // The meter reads after any software mic level, so a full-scale input reads as the gain
+    // (e.g. about 0.3 at a 54 % slider), not as 1. The meter itself stops at 1.
+    private float CeilingPeak() => Math.Clamp(_mic.PeakGain, 0f, 1f);
+
+    // Clipping = the peak within -0.1 dB of the ceiling. Below the gain floor the signal is
     // too attenuated to tell clipping from loud speech, so don't flag it.
-    private bool IsClipping(float peak)
-    {
-        if (peak <= 0f)
-        {
-            return false;
-        }
-        float gain = Math.Min(_mic.PeakGain, 1f);
-        return gain >= Protocol.ClipMinGain && peak >= Protocol.ClipPeak * gain;
-    }
+    private static bool IsClipping(float peak, float ceiling) =>
+        peak > 0f && ceiling >= Protocol.ClipMinGain && peak >= Protocol.ClipPeak * ceiling;
 
     private bool IsV3 => Info is { Version: >= 3 };
 

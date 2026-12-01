@@ -582,6 +582,9 @@ static void test_proto_v3_lines(void)
     CHECK(feed_ev(&p, "O0\n", &ev) == PROTO_ROTATION && ev.value == 0);
     CHECK(feed_ev(&p, "O3\n", &ev) == PROTO_ROTATION && ev.value == 3);
     CHECK(feed_ev(&p, "K\n", &ev) == PROTO_CLIP);
+    CHECK(feed_ev(&p, "G0\n", &ev) == PROTO_CEILING && ev.value == 0);
+    CHECK(feed_ev(&p, "G73\n", &ev) == PROTO_CEILING && ev.value == 73);
+    CHECK(feed_ev(&p, "G100\n", &ev) == PROTO_CEILING && ev.value == 100);
 }
 
 static void test_proto_v3_rejects(void)
@@ -597,6 +600,7 @@ static void test_proto_v3_rejects(void)
         "CL 1E7B34FFFFFF\n",
         "O4\n", "O\n", "O-1\n", "O01\n", "o1\n",
         "K1\n", "k\n", "KK\n",
+        "G\n", "G101\n", "G-1\n", "G5x\n", "g50\n",
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         CHECK(feed_str(&p, bad[i]) == PROTO_UNKNOWN);
@@ -663,6 +667,21 @@ static void test_pad_rotation(void)
     CHECK(pad_set_rotation(&pad, -1) == false);
     CHECK(pad.rotation == 1);
     CHECK(pad_set_rotation(&pad, 0) == true);
+}
+
+static void test_pad_ceiling(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    CHECK(pad.ceiling == 100);
+    CHECK(pad_set_ceiling(&pad, 64) == true);
+    CHECK(pad_set_ceiling(&pad, 64) == false);
+    CHECK(pad_set_ceiling(&pad, 101) == false);
+    CHECK(pad_set_ceiling(&pad, -1) == false);
+    CHECK(pad.ceiling == 64);
+    pad_on_hello(&pad, 2);  // a new session forgets the marker
+    CHECK(pad.ceiling == 100);
+    CHECK(pad_set_ceiling(&pad, 0) == true);
 }
 
 static void test_pad_clip_holds_then_expires(void)
@@ -771,6 +790,7 @@ int main(void)
     test_pad_default_colors_are_classic();
     test_pad_set_colors();
     test_pad_rotation();
+    test_pad_ceiling();
     test_pad_clip_holds_then_expires();
     test_pad_clip_only_in_live();
     test_pad_clip_cleared_by_host_timeout();

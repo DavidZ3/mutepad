@@ -27,6 +27,7 @@ typedef enum {
     PROTO_COLORS,     // v3 "C<L|M|N|X><RRGGBB><RRGGBB>": which, bg, fg
     PROTO_ROTATION,   // v3 "O<0-3>": value = quarter turns clockwise
     PROTO_CLIP,       // v3 "K"
+    PROTO_CEILING,    // v3 "G<0-100>": value = highest level the mic can reach (mic level marker)
     PROTO_UNKNOWN,    // any other line, including one that overflowed the buffer
 } proto_msg_t;
 

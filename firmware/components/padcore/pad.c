@@ -18,12 +18,14 @@ void pad_init(pad_t *pad)
     pad->fg[PAD_MUTED] = PAD_DEFAULT_FG_MUTED;
     pad->bg[PAD_NO_MIC] = PAD_DEFAULT_BG_NO_MIC;
     pad->fg[PAD_NO_MIC] = PAD_DEFAULT_FG_NO_MIC;
+    pad->ceiling = 100;
 }
 
 void pad_on_hello(pad_t *pad, int version)
 {
     pad->proto = version < 1 ? 1 : version;
     pad->press_open = false;  // never send a release the new session has no press for
+    pad->ceiling = 100;       // a pre-v3 host never sends G, so don't keep an old marker
 }
 
 bool pad_on_host_state(pad_t *pad, pad_host_state_t host, uint32_t now_ms)
@@ -189,6 +191,15 @@ bool pad_set_rotation(pad_t *pad, int rotation)
         return false;
     }
     pad->rotation = rotation;
+    return true;
+}
+
+bool pad_set_ceiling(pad_t *pad, int ceiling)
+{
+    if (ceiling < 0 || ceiling > 100 || ceiling == pad->ceiling) {
+        return false;
+    }
+    pad->ceiling = ceiling;
     return true;
 }
 
