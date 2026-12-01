@@ -1,0 +1,126 @@
+name: CI
+
+# Every push and PR: host tests for the firmware logic, the firmware build, and the
+# daemon build + tests. A pushed v* tag also creates a *draft* GitHub release with the
+# daemon exe, the merged firmware image and checksums; write the notes and publish it.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+env:
+  # The tag ("v1.2.3") on tag pushes, empty otherwise. Steps strip the "v"; without a tag
+  # the builds keep their "-dev" version.
+  RELEASE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+
+jobs:
+  padcore-tests:
+    name: Firmware logic tests (host)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run padcore tests
+        shell: pwsh
+        run: ./firmware/test/host/run.ps1
+
+  firmware:
+    name: Firmware build (ESP-IDF v5.2)
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        working-directory: firmware
+        run: |
+          if [ -n "$RELEASE_VERSION" ]; then export MUTEPAD_VERSION="${RELEASE_VERSION#v}"; fi
+          . "$IDF_PATH/export.sh"
+          idf.py build
+      - name: Merge into one image (flash at 0x0)
+        shell: bash
+        working-directory: firmware/build
+        run: |
+          . "$IDF_PATH/export.sh"
+          python -m esptool --chip esp32s3 merge_bin -o ../../mutepad-firmware.bin @flash_args
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: mutepad-firmware.bin
+          if-no-files-found: error
+
+  daemon:
+    name: Daemon build and tests
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Test
+        run: dotnet test tests/MutePad.Core.Tests -c Release --nologo
+      - name: Publish
+        run: |
+          $publishArgs = @('publish', 'src/MutePad', '-c', 'Release', '-o', 'publish', '--nologo')
+          if ($env:RELEASE_VERSION) { $publishArgs += "-p:Version=$($env:RELEASE_VERSION.TrimStart('v'))" }
+          dotnet @publishArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daemon
+          path: daemon/publish/MutePad.exe
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [padcore-tests, firmware, daemon]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Name files and write checksums
+        shell: bash
+        working-directory: dist
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mv mutepad-firmware.bin "mutepad-firmware-${version}.bin"
+          sha256sum MutePad.exe "mutepad-firmware-${version}.bin" > SHA256SUMS.txt
+          {
+            echo "Draft created by CI from \`${GITHUB_SHA::7}\`. Write the release notes, then publish."
+            echo
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+          } > notes.md
+      - name: Create draft release
+        shell: bash
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --verify-tag \
+            --title "MutePad ${version}" \
+            --notes-file notes.md \
+            MutePad.exe "mutepad-firmware-${version}.bin" SHA256SUMS.txt

@@ -36,7 +36,8 @@ Copy `publish\MutePad.exe` somewhere permanent (for example `%LOCALAPPDATA%\Prog
 Then right-click the tray dot:
 
 - **Microphone**: pick the capture device to control. The default is the Windows default
-  communications mic. A chosen mic that is unplugged shows as NO HOST and is never swapped for another.
+  communications mic. A chosen mic that is unplugged shows as NO MIC on the pad (NO HOST with
+  1.0 firmware) and is never swapped for another.
 - **Start with Windows**: adds or removes a per-user Run entry for the exe's current location.
 
 Tray dot colours: red muted, green live, grey pad not found, orange no microphone.
@@ -44,11 +45,22 @@ Settings and a diagnostic log are in `%LOCALAPPDATA%\MutePad\`.
 
 ## Protocol
 
-Line-based ASCII over the board's CH343 USB-serial at 115200 baud.
+Line-based ASCII over the board's CH343 USB-serial at 115200 baud, readable in any serial
+terminal. See [docs/protocol.md](docs/protocol.md) for v1 (MutePad 1.0) and v2 (2.0), and how
+each version stays compatible with the other.
 
-| Direction | Line | Meaning |
-|---|---|---|
-| host → board | `HELLO` | handshake request |
-| board → host | `MUTEPAD v1` | handshake reply |
-| host → board | `S1` / `S0` | muted / live (on change and every ~1 s) |
-| board → host | `T` | toggle request (one per tap) |
+## CI and releases
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and PR:
+the firmware logic tests (gcc), the firmware build (ESP-IDF v5.2 container), and the daemon build
+and tests (Windows). The firmware image and daemon exe are kept as run artifacts.
+
+To release, push a tag:
+
+```powershell
+git tag -a v2.0.0 -m "MutePad 2.0.0"
+git push origin v2.0.0
+```
+
+CI builds both with version `2.0.0` and creates a **draft** release with `MutePad.exe`,
+`mutepad-firmware-2.0.0.bin` and `SHA256SUMS.txt`. Write the notes, then publish it.
