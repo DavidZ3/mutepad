@@ -27,3 +27,6 @@ void ui_set_waiting(bool waiting);
 
 // Brief flash around the edge when a touch is accepted (tap feedback).
 void ui_pulse(void);
+
+// Clip warning: "CLIP" label and a yellow level ring. Only visible in LIVE.
+void ui_set_clip(bool on);

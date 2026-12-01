@@ -13,6 +13,8 @@
 
 static const char *TAG = "board";
 
+static lv_disp_t *s_disp;
+
 // Pins from Waveshare's Arduino demo (DEV_Config.h / Setup207_GC9A01.h).
 #define PIN_LCD_SCLK 10
 #define PIN_LCD_MOSI 11
@@ -164,7 +166,7 @@ lv_disp_t *board_init(void)
         .rotation = {.swap_xy = false, .mirror_x = true, .mirror_y = false},
         .flags = {.buff_dma = true},
     };
-    lv_disp_t *disp = lvgl_port_add_disp(&disp_cfg);
+    lv_disp_t *disp = s_disp = lvgl_port_add_disp(&disp_cfg);
     assert(disp);
 
     const lvgl_port_touch_cfg_t touch_cfg = {
@@ -175,4 +177,14 @@ lv_disp_t *board_init(void)
     assert(indev);
 
     return disp;
+}
+
+void board_set_rotation(int quarter_turns)
+{
+    static const lv_disp_rot_t ROT[] = {LV_DISP_ROT_NONE, LV_DISP_ROT_90, LV_DISP_ROT_180, LV_DISP_ROT_270};
+    if (s_disp == NULL || quarter_turns < 0 || quarter_turns > 3) {
+        return;
+    }
+    // esp_lvgl_port's update callback re-programs the panel's swap/mirror for the new rotation.
+    lv_disp_set_rotation(s_disp, ROT[quarter_turns]);
 }

@@ -2,7 +2,8 @@
 //
 // Serial protocol on UART0 (the CH343 USB-serial), 115200 baud, line based.
 // See docs/protocol.md. In short:
-//   host -> board: HELLO [n], S0 / S1 / SX (state + heartbeat), N<name>, L<level>, B<state><pct>
+//   host -> board: HELLO [n], S0 / S1 / SX (state + heartbeat), N<name>, L<level>, B<state><pct>,
+//                  C<state><bg><fg>, O<rot>, K (v3)
 //   board -> host: handshake reply, boot announce, T (v1) or P/R (v2)
 // Logging is limited to errors (sdkconfig.defaults) so it does not mix into the protocol.
 
@@ -92,6 +93,18 @@ static void update_waiting(uint32_t now)
     }
 }
 
+static bool s_clip_shown;
+
+// Lock held. Shows or hides the clip warning to match the pad state (expiry, leaving LIVE).
+static void update_clip(uint32_t now)
+{
+    const bool clip = pad_clip_active(&s_pad, now);
+    if (clip != s_clip_shown) {
+        s_clip_shown = clip;
+        ui_set_clip(clip);
+    }
+}
+
 // LVGL task, lock held.
 static void on_pad_tick(lv_timer_t *t)
 {
@@ -100,6 +113,7 @@ static void on_pad_tick(lv_timer_t *t)
         ui_show(&s_pad);
     }
     update_waiting(now);
+    update_clip(now);
 }
 
 // Link task. Takes the LVGL lock for anything that touches s_pad or the screen.
@@ -133,8 +147,23 @@ static void handle_message(const proto_event_t *ev)
             ui_show(&s_pad);
         }
         update_waiting(now);  // any S line answers a pending request
+        update_clip(now);     // leaving LIVE clears the clip warning
         break;
     }
+    case PROTO_COLORS:
+        if (pad_set_colors(&s_pad, ev->which, ev->bg, ev->fg)) {
+            ui_show(&s_pad);  // the current screen's colours changed
+        }
+        break;
+    case PROTO_ROTATION:
+        if (pad_set_rotation(&s_pad, ev->value)) {
+            board_set_rotation(s_pad.rotation);
+        }
+        break;
+    case PROTO_CLIP:
+        pad_on_clip(&s_pad, now);
+        update_clip(now);
+        break;
     case PROTO_NAME:
         if (pad_set_name(&s_pad, ev->text)) {
             ui_set_name(s_pad.name);

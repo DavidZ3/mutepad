@@ -2,19 +2,17 @@
 
 #include "board.h"
 
-// Per-state look. Backlight comes from the pad (host-set, with defaults in pad.h).
-typedef struct {
-    uint32_t bg;
-    uint32_t fg;
-    const char *word;
-} look_t;
-
-static const look_t LOOKS[] = {
-    [PAD_NO_HOST] = {.bg = 0xE69500, .fg = 0x000000, .word = "NO HOST"},
-    [PAD_LIVE]    = {.bg = 0x1E7B34, .fg = 0xFFFFFF, .word = "LIVE"},
-    [PAD_MUTED]   = {.bg = 0xD0021B, .fg = 0xFFFFFF, .word = "MUTED"},
-    [PAD_NO_MIC]  = {.bg = 0x3D4A66, .fg = 0xC8D0E0, .word = "NO MIC"},
+// Per-state word. Colours come from the pad (host theme via C lines, defaults in pad.h) and so
+// does the backlight (B lines).
+static const char *const WORDS[] = {
+    [PAD_NO_HOST] = "NO HOST",
+    [PAD_LIVE]    = "LIVE",
+    [PAD_MUTED]   = "MUTED",
+    [PAD_NO_MIC]  = "NO MIC",
 };
+
+// Clip warning colour: a saturated yellow reads on every built-in theme's LIVE background.
+#define CLIP_COLOR 0xFFD400u
 
 // Icon geometry, in screen coordinates. The mic sits above centre, the word below.
 #define CX         120
@@ -39,8 +37,11 @@ static lv_obj_t *s_name;      // controlled mic's name, scrolls when too wide
 static lv_obj_t *s_level;     // input level ring (LIVE only)
 static lv_obj_t *s_spinner;   // shown while a request is unanswered
 static lv_obj_t *s_pulse;     // edge flash on an accepted touch
+static lv_obj_t *s_clip;      // "CLIP" label near the top
 static pad_state_t s_state = PAD_NO_HOST;
 static bool s_has_name;
+static bool s_clip_on;
+static lv_color_t s_fg;
 
 // Rings sit just inside the panel edge.
 #define RING_INSET 3
@@ -179,6 +180,15 @@ void ui_init(lv_event_cb_t on_touch)
     lv_obj_add_flag(s_spinner, LV_OBJ_FLAG_HIDDEN);
     make_passive(s_spinner);
 
+    // Clip warning: label above the mic (the ring turns CLIP_COLOR at the same time).
+    s_clip = lv_label_create(s_disc);
+    lv_obj_set_style_text_font(s_clip, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_clip, lv_color_hex(CLIP_COLOR), 0);
+    lv_label_set_text(s_clip, "CLIP");
+    lv_obj_align(s_clip, LV_ALIGN_CENTER, 0, -92);
+    lv_obj_add_flag(s_clip, LV_OBJ_FLAG_HIDDEN);
+    make_passive(s_clip);
+
     // Pulse: a ring border that flashes in and fades out.
     s_pulse = lv_obj_create(s_disc);
     lv_obj_remove_style_all(s_pulse);
@@ -207,6 +217,14 @@ static void apply_visibility(void)
 {
     set_hidden(s_name, s_state == PAD_NO_HOST || !s_has_name);
     set_hidden(s_level, s_state != PAD_LIVE);
+    set_hidden(s_clip, s_state != PAD_LIVE || !s_clip_on);
+}
+
+void ui_set_clip(bool on)
+{
+    s_clip_on = on;
+    lv_obj_set_style_arc_color(s_level, on ? lv_color_hex(CLIP_COLOR) : s_fg, LV_PART_INDICATOR);
+    apply_visibility();
 }
 
 void ui_set_name(const char *name)
@@ -246,10 +264,10 @@ void ui_pulse(void)
 void ui_show(const pad_t *pad)
 {
     const pad_state_t state = pad->state;
-    const look_t *look = &LOOKS[state];
     s_state = state;
-    const lv_color_t bg = lv_color_hex(look->bg);
-    const lv_color_t fg = lv_color_hex(look->fg);
+    const lv_color_t bg = lv_color_hex(pad->bg[state]);
+    const lv_color_t fg = lv_color_hex(pad->fg[state]);
+    s_fg = fg;
 
     lv_obj_set_style_bg_color(s_disc, bg, 0);
     lv_obj_set_style_bg_color(s_capsule, fg, 0);
@@ -261,7 +279,7 @@ void ui_show(const pad_t *pad)
     lv_obj_set_style_text_color(s_warn, fg, 0);
     lv_obj_set_style_text_color(s_word, fg, 0);
     lv_obj_set_style_text_color(s_name, fg, 0);
-    lv_obj_set_style_arc_color(s_level, fg, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(s_level, s_clip_on ? lv_color_hex(CLIP_COLOR) : fg, LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(s_spinner, fg, LV_PART_INDICATOR);
     lv_obj_set_style_border_color(s_pulse, fg, 0);
 
@@ -269,7 +287,7 @@ void ui_show(const pad_t *pad)
     set_hidden(s_slash_gap, state != PAD_MUTED);
     set_hidden(s_slash, state != PAD_MUTED);
     set_hidden(s_warn, state != PAD_NO_HOST);
-    lv_label_set_text(s_word, look->word);
+    lv_label_set_text(s_word, WORDS[state]);
     lv_arc_set_value(s_level, (int16_t)pad->level);
     apply_visibility();
 
