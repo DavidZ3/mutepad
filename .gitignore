@@ -29,3 +29,6 @@ AGENTS.md
 .idea/
 Thumbs.db
 .DS_Store
+
+# Raw demo footage (the README video is uploaded to GitHub, stills live in docs/media/)
+/*.mp4

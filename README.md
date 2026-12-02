@@ -1,110 +1,93 @@
+<div align="center">
+
 # MutePad
 
-A desk mute button and always-correct mute indicator for a Windows PC. A Waveshare
-ESP32-S3-Touch-LCD-1.28 (a 1.28" round touchscreen) is the button and the display; a small tray
-app owns the real Windows mute state.
+**A desk mute button that's never wrong.**
 
-- **Tap to mute.** Tap the pad to mute or unmute your mic in Windows, so it works with every app.
-  Or switch to **hold to talk** (push-to-talk) in the tray.
-- **Never wrong.** The pad shows what Windows reports, including mutes from Teams, Zoom or the
-  taskbar, within milliseconds. If the PC goes away it shows NO HOST; if the chosen mic is
-  unplugged it shows NO MIC and names it.
-- **Live level ring** around the edge while you're live, so you can see you're being heard, with
-  a **peak hold** tick that marks your last peak for a second, then falls back.
-- **Clip indicator:** a CLIP warning and a yellow level ring when your mic clips, held for 1.5 s.
-  It works at any Windows mic level, and it learns mics that clip below digital full scale.
-- **Themes:** Classic, Colour-blind safe (blue/orange), High contrast, Midnight and Kawaii Miku.
-- **Kawaii Miku:** an animated pixel-art Miku in a Santa hat replaces the mic icon. She dances to
-  your voice while you're live and goes "shh" while you're muted, with snow falling. Needs pad
-  firmware 3.1.
-- **Orientation:** rotate the pad's screen in 90° steps, for mounting it on its side or upside
-  down.
+[![CI](https://github.com/DavidZ3/mutepad/actions/workflows/ci.yml/badge.svg)](https://github.com/DavidZ3/mutepad/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/DavidZ3/mutepad)](https://github.com/DavidZ3/mutepad/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)
+
+<!-- demo video: paste the github.com/user-attachments/assets/... URL on its own line here -->
+
+</div>
+
+MutePad turns a 1.28" round touchscreen into a mute button for your Windows PC. Tap it to mute
+or unmute your mic in every app at once. A small tray app owns the real Windows mute state, so
+the pad always shows the truth, even when Teams, Zoom or the taskbar changed it.
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/media/theme-colour-blind-live.jpg" width="220" alt="Pad showing LIVE in blue with the level ring"><br><sub><b>Live</b>, with the level ring<br>(Colour-blind safe theme)</sub></td>
+    <td align="center"><img src="docs/media/theme-midnight-muted.jpg" width="220" alt="Pad showing MUTED in red on a dark background"><br><sub><b>Muted</b><br>(Midnight theme)</sub></td>
+    <td align="center"><img src="docs/media/theme-kawaii-miku.jpg" width="220" alt="Pixel-art Miku in a Santa hat dancing on the pad"><br><sub><b>Kawaii Miku</b>, dancing to your voice<br>(animated theme)</sub></td>
+  </tr>
+</table>
+
+## Features
+
+**On the pad**
+
+- **Tap to mute**, or switch to hold to talk.
+- **Always right.** It shows what Windows reports within milliseconds; NO HOST if the PC goes
+  away, NO MIC (with its name) if your mic is unplugged.
+- **Live level ring** while you're live, with a peak-hold tick.
+- **Clip warning** that learns where your mic really clips, at any Windows mic level.
+- **Five themes:** Classic, Colour-blind safe, High contrast, Midnight and Kawaii Miku, a pixel-art
+  Miku who dances while you talk and goes "shh" while you're muted.
+- **Any orientation:** rotate the screen in 90° steps for mounting it sideways or upside down.
 - **Tap feedback:** a flash on every touch, and a spinner if the PC hasn't answered yet.
-- **Tray settings:** which mic to control, press mode, brightness (10 % steps), theme,
-  orientation, start with Windows.
-- **Update the pad from the tray.** The app bundles matching firmware and flashes it over USB.
+
+**In the tray**
+
+- Pick the mic, press mode, brightness, theme and orientation.
+- Installs for your user only (no admin rights) and starts with Windows.
+- Updates the pad's firmware over USB with one click.
+
+## How it works
+
+```mermaid
+flowchart LR
+    apps["Teams, Zoom,<br/>the taskbar..."] -- mute --> win["Windows mic<br/>(Core Audio)"]
+    win -- "state and level" --> tray["MutePad<br/>tray app"]
+    tray -- "USB serial" --> pad["The pad"]
+    pad -- tap --> tray
+    tray -- "mute / unmute" --> win
+```
+
+Windows is the only source of truth. The tray app follows the mic's mute state and level and
+pushes them to the pad; a tap on the pad is a request that the tray app carries out in Windows.
+If anything else mutes the mic, the pad follows within milliseconds.
+
+## What you need
+
+- A [Waveshare ESP32-S3-Touch-LCD-1.28](https://www.waveshare.com/esp32-s3-touch-lcd-1.28.htm)
+  (no soldering).
+- A USB-C cable.
+- A Windows PC with the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64).
 
 ## Install
 
-1. Install the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64).
-2. Download `MutePad-<version>.msi` from [Releases](https://github.com/DavidZ3/mutepad/releases)
-   and run it. It installs for your user only (no admin rights), adds a Start Menu shortcut,
-   starts MutePad, and starts it with Windows.
-3. Plug in the pad. Right-click the tray dot:
-   - **Microphone**: pick the mic to control (default: the Windows default communications mic).
-   - **Update pad firmware**: install the firmware bundled with this version. A new pad, or one
-     on older firmware, needs this once.
+1. Download `MutePad-<version>.msi` from [Releases](https://github.com/DavidZ3/mutepad/releases/latest)
+   and run it. It adds a Start Menu shortcut and starts MutePad.
+2. Plug in the pad.
+3. Right-click the tray dot, then **Update pad firmware**, then **Install bundled firmware**. A new
+   pad, or one on older firmware, needs this once.
+4. In the same menu, pick your **Microphone** (the default is the Windows default communications
+   mic) and a **Pad theme**.
 
-Tray dot colours: red muted, green live, grey pad not found, orange no microphone.
-Settings and a diagnostic log are in `%LOCALAPPDATA%\MutePad\`.
+Tray dot colours: red muted, green live, grey pad not found, orange no microphone. Settings and a
+diagnostic log are in `%LOCALAPPDATA%\MutePad\`.
 
-To flash a pad without the tray app, use the release's `mutepad-firmware-<version>.bin` (a full
-image for offset 0x0): `python -m esptool --chip esp32s3 -p COM7 write_flash 0x0 mutepad-firmware-<version>.bin`.
+## Build from source
 
-## Hardware
+The firmware (ESP-IDF and LVGL), the tray app (.NET 8), the serial protocol and the release process
+are covered in [docs/development.md](docs/development.md) and [docs/protocol.md](docs/protocol.md).
 
-Waveshare ESP32-S3-Touch-LCD-1.28: ESP32-S3R2 (2 MB quad PSRAM, unused), 16 MB flash,
-GC9A01 240x240 round display (SPI), CST816S touch (I2C), CH343P USB-serial. Powered and
-connected over USB-C.
+## License
 
-## Repository
-
-| Path | What |
-|---|---|
-| `firmware/` | ESP-IDF v5.2 + LVGL 8.3 firmware |
-| `firmware/components/padcore/` | Protocol parser and pad state logic in plain C, unit-tested on the PC |
-| `daemon/src/MutePad.Core/` | Protocol, session, reconnect, level meter and ROM bootloader client; no Windows APIs |
-| `daemon/src/MutePad/` | The tray app: Core Audio (NAudio), serial, WMI port lookup |
-| `daemon/installer/` | Per-user MSI (WiX 5) |
-| `docs/protocol.md` | The serial protocol, v1 (MutePad 1.0), v2 (2.0), v3 (3.0) and v4 (3.1) |
-
-### Firmware
-
-```powershell
-cd firmware
-idf.py build flash          # ESP-IDF v5.2
-./test/host/run.ps1         # padcore unit tests (gcc)
-```
-
-`firmware/tools/fake_host.py` stands in for the tray app to test a pad over serial, and
-`firmware/tools/v3_probe.py` stress-tests the v3 lines.
-
-### Tray app
-
-```powershell
-cd daemon
-dotnet test tests/MutePad.Core.Tests
-dotnet publish src/MutePad -c Release -o publish
-dotnet tool restore
-dotnet wix extension add -g WixToolset.Util.wixext/5.0.2
-dotnet wix build installer/MutePad.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=3.1.0 -d ExePath=publish/MutePad.exe -o publish/MutePad.msi
-```
-
-A local build bundles pad firmware only if `daemon/src/MutePad/firmware/mutepad-firmware.bin`
-exists (CI puts it there).
-
-## Protocol
-
-Line-based ASCII over the CH343 USB-serial at 115200 baud, readable in any serial terminal. See
-[docs/protocol.md](docs/protocol.md). Any tray app version works with any pad firmware version
-(1.0, 2.0, 3.0 or 3.1); the pair uses the lower protocol version, so the newest features need both
-sides on the same release. Peak hold is worked out on the pad, so it only needs 3.0 firmware.
-
-## CI and releases
-
-GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and PR:
-padcore tests (gcc on Linux), the firmware build (ESP-IDF v5.2 container), and the tray app's
-tests, build and MSI (Windows, with the firmware bundled in).
-
-To release, push a tag:
-
-```powershell
-git tag -a v3.1.0 -m "MutePad 3.1.0"
-git push origin v3.1.0
-```
-
-CI builds everything as `3.1.0` and creates a **draft** release with `MutePad-3.1.0.msi`,
-`MutePad.exe`, `mutepad-firmware-3.1.0.bin` and `SHA256SUMS.txt`. Write the notes, then publish.
+The code is under the [MIT License](LICENSE). The Kawaii Miku artwork is not: see Credits.
 
 ## Credits
 
