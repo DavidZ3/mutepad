@@ -14,8 +14,8 @@
 </div>
 
 MutePad turns a 1.28" round touchscreen into a mute button for your Windows PC. Tap it to mute
-or unmute your mic in every app at once. A small tray app owns the real Windows mute state, so
-the pad always shows the truth, even when Teams, Zoom or the taskbar changed it.
+or unmute your mic in every app at once. A small tray app keeps it in step with the real Windows
+mute state, so the pad always shows the truth, even when something else changed it.
 
 <table align="center">
   <tr>
@@ -48,15 +48,40 @@ the pad always shows the truth, even when Teams, Zoom or the taskbar changed it.
 ## How it works
 
 ```mermaid
-flowchart TD
-    apps["Teams, Zoom, the taskbar..."] -- mute --> win["Windows mic (Core Audio)"]
-    win <-- "mute state and level / mute and unmute" --> tray["MutePad tray app"]
-    tray <-- "USB serial: state out, taps in" --> pad["The pad"]
+%%{init: {"sequence": {"mirrorActors": false}}}%%
+sequenceDiagram
+    participant Pad as The pad
+    participant Tray as MutePad tray app
+    participant Win as Windows mic
+    participant Other as Sound settings etc.
+
+    Note over Pad,Win: You tap the pad
+    Pad->>Tray: tap (a request)
+    Tray->>Win: mute
+    Win-->>Tray: reads back: muted
+    Tray->>Pad: MUTED
+
+    Note over Pad,Other: Something else unmutes the mic
+    Other->>Win: unmute
+    Win-->>Tray: mute changed
+    Tray->>Pad: LIVE
+
+    Note over Pad,Win: While you're live
+    Win-->>Tray: mic level
+    Tray->>Pad: level, 20 times a second
+
+    Note over Pad,Win: Always
+    Tray->>Pad: state again, every second
+    Note over Pad,Win: No state for 3 s: the pad shows NO HOST
 ```
 
-Windows is the only source of truth. The tray app follows the mic's mute state and level and
-pushes them to the pad; a tap on the pad is a request that the tray app carries out in Windows.
-If anything else mutes the mic, the pad follows within milliseconds.
+Windows is the only source of truth. A tap on the pad is only a request: the tray app mutes or
+unmutes the Windows mic, reads the result back, and sends the pad that. Anything else that mutes
+the Windows mic (Sound settings, a headset mute button that reports to Windows, another app that
+mutes the device) reaches the pad within milliseconds.
+
+Mute buttons inside apps such as Teams or Zoom only silence that app, not the Windows mic, so the
+pad doesn't see them. Mute with the pad instead and every app goes quiet at once.
 
 ## What you need
 
