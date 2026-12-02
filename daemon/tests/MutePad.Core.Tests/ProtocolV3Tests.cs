@@ -37,7 +37,7 @@ public class PadSessionV3Tests
         _options = _options with { Theme = PadTheme.Midnight, Rotation = 2 };
         var (board, session) = Connect(3);
         session.Pump(100);
-        var expected = new List<string> { "BL12", "BM80", "BN30" };
+        var expected = new List<string> { "BL50", "BM50", "BN50" };
         expected.AddRange(PadTheme.Midnight.ToLines());
         expected.AddRange(new[] { "O2", "NMic", "S1" });
         Assert.Equal(expected, board.Written);
@@ -100,9 +100,9 @@ public class PadSessionV3Tests
         var (board, session) = Connect(3);
         session.Pump(100);
         board.Written.Clear();
-        _options = _options with { BrightnessMuted = 50 };
+        _options = _options with { Brightness = 30 };
         session.Pump(100);
-        Assert.Equal(new[] { "BL12", "BM50", "BN30" }, Lines(board, 'B'));
+        Assert.Equal(new[] { "BL30", "BM30", "BN30" }, Lines(board, 'B'));
         Assert.Empty(Lines(board, 'C'));
         Assert.Empty(Lines(board, 'O'));
     }

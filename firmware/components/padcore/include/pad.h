@@ -20,9 +20,12 @@
 #define PAD_PEAK_HOLD_MS    1000u  // peak tick stays put this long after a new peak
 #define PAD_PEAK_FALL_PER_S 60u    // then falls this many level units per second
 
-#define PAD_DEFAULT_BL_LIVE    12
-#define PAD_DEFAULT_BL_MUTED   80
-#define PAD_DEFAULT_BL_NO_HOST 30  // also used for NO_MIC
+// One brightness for every screen until the host sends B lines (the 3.0 tray app sends
+// one value for all three too; the protocol still allows a value per screen).
+#define PAD_DEFAULT_BRIGHTNESS 50
+#define PAD_DEFAULT_BL_LIVE    PAD_DEFAULT_BRIGHTNESS
+#define PAD_DEFAULT_BL_MUTED   PAD_DEFAULT_BRIGHTNESS
+#define PAD_DEFAULT_BL_NO_HOST PAD_DEFAULT_BRIGHTNESS  // also used for NO_MIC
 
 // Built-in colours ("Classic" theme), 0xRRGGBB, until the host sends C lines (v3).
 #define PAD_DEFAULT_BG_NO_HOST 0xE69500u

@@ -32,7 +32,6 @@ internal sealed class TrayContext : ApplicationContext
     private byte[]? _bundled;     // loaded on first use
     private bool _bundledLoaded;
 
-    private static readonly int[] BrightnessSteps = { 5, 10, 20, 30, 40, 60, 80, 100 };
 
     public TrayContext()
     {
@@ -325,28 +324,19 @@ internal sealed class TrayContext : ApplicationContext
     private void FillBrightnessMenu()
     {
         _brightnessMenu.DropDownItems.Clear();
-        AddBrightnessSubmenu("Live", () => _settings.BrightnessLive, v => _settings.BrightnessLive = v);
-        AddBrightnessSubmenu("Muted", () => _settings.BrightnessMuted, v => _settings.BrightnessMuted = v);
-        AddBrightnessSubmenu("No host / no mic", () => _settings.BrightnessNoHost, v => _settings.BrightnessNoHost = v);
-    }
-
-    private void AddBrightnessSubmenu(string state, Func<int> get, Action<int> set)
-    {
-        int current = get();
-        var sub = new ToolStripMenuItem($"{state} ({current}%)");
-        foreach (int step in BrightnessSteps.Union(new[] { current }).Order())
+        int current = PadOptions.BrightnessStep(_settings.Brightness);
+        for (int value = 10; value <= 100; value += 10)
         {
-            int value = step;
-            sub.DropDownItems.Add(new ToolStripMenuItem($"{value}%", null, (_, _) =>
+            int step = value;
+            _brightnessMenu.DropDownItems.Add(new ToolStripMenuItem($"{step}%", null, (_, _) =>
             {
-                set(value);
-                ApplySettings($"brightness {state}: {value}%");
+                _settings.Brightness = step;
+                ApplySettings($"brightness: {step}%");
             })
             {
-                Checked = value == current,
+                Checked = step == current,
             });
         }
-        _brightnessMenu.DropDownItems.Add(sub);
     }
 
     /// <summary>v3 settings need 3.0 pad firmware; say so in the menu instead of failing silently.</summary>

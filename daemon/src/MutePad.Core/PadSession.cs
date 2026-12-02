@@ -267,13 +267,12 @@ public sealed class PadSession
             {
                 PadOptions? before = _lastOptions;
                 bool first = before is null;
-                if (first || options.BrightnessLive != before!.BrightnessLive
-                    || options.BrightnessMuted != before.BrightnessMuted
-                    || options.BrightnessNoHost != before.BrightnessNoHost)
+                if (first || options.Brightness != before!.Brightness)
                 {
-                    _transport.WriteLine(Protocol.Brightness('L', options.BrightnessLive));
-                    _transport.WriteLine(Protocol.Brightness('M', options.BrightnessMuted));
-                    _transport.WriteLine(Protocol.Brightness('N', options.BrightnessNoHost));
+                    // one brightness for every screen; the protocol keeps a line per screen
+                    _transport.WriteLine(Protocol.Brightness('L', options.Brightness));
+                    _transport.WriteLine(Protocol.Brightness('M', options.Brightness));
+                    _transport.WriteLine(Protocol.Brightness('N', options.Brightness));
                 }
                 if (IsV3 && (first || options.EffectiveTheme != before!.EffectiveTheme))
                 {

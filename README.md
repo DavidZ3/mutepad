@@ -11,7 +11,7 @@ app owns the real Windows mute state.
   unplugged it shows NO MIC and names it.
 - **Live level ring** around the edge while you're live, so you can see you're being heard.
 - **Tap feedback:** a flash on every touch, and a spinner if the PC hasn't answered yet.
-- **Tray settings:** which mic to control, press mode, brightness per state, start with Windows.
+- **Tray settings:** which mic to control, press mode, brightness, start with Windows.
 - **Update the pad from the tray.** The app bundles matching firmware and flashes it over USB.
 
 ### Coming in 3.0 (in development on `feature/v3`)

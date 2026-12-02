@@ -40,7 +40,7 @@ public class PadSessionV2Tests
         Connect();
         _session.Pump(100);
         Assert.Equal(
-            new[] { "BL12", "BM80", "BN30", "NMicrophone (2- USB Audio CODEC )", "S1" },
+            new[] { "BL50", "BM50", "BN50", "NMicrophone (2- USB Audio CODEC )", "S1" },
             _board.Written);
     }
 
@@ -116,16 +116,29 @@ public class PadSessionV2Tests
         Assert.All(n, c => Assert.InRange(c, ' ', '~'));
     }
 
+    [Theory]
+    [InlineData(50, 50)]
+    [InlineData(12, 10)]
+    [InlineData(15, 20)]  // halves round to even: 1.5 -> 2
+    [InlineData(84, 80)]
+    [InlineData(0, 10)]   // never fully dark
+    [InlineData(-5, 10)]
+    [InlineData(250, 100)]
+    public void Brightness_snaps_to_10_percent_steps(int setting, int sent)
+    {
+        Assert.Equal(sent, PadOptions.BrightnessStep(setting));
+    }
+
     [Fact]
     public void Changed_options_resend_brightness()
     {
         Connect();
         _session.Pump(100);
-        _options = _options with { BrightnessLive = 5 };
+        _options = _options with { Brightness = 70 };
         _session.Pump(100);
         _session.Pump(100);
-        Assert.Equal(2, _board.Written.Count(w => w == "BM80"));  // sent as a full set, twice in total
-        Assert.Contains("BL5", _board.Written);
+        Assert.Equal(new[] { "BL50", "BM50", "BN50", "BL70", "BM70", "BN70" },
+            _board.Written.Where(w => w.StartsWith('B')));  // the same value for every screen, sent once
     }
 
     [Fact]
@@ -223,7 +236,7 @@ public class PadSessionV2Tests
         _session.Pump(100);
         Connect();
         _session.Pump(100);
-        Assert.Equal(new[] { "BL12", "BM80", "BN30", "NMicrophone (2- USB Audio CODEC )", "S0", "L0" }, _board.Written);
+        Assert.Equal(new[] { "BL50", "BM50", "BN50", "NMicrophone (2- USB Audio CODEC )", "S0", "L0" }, _board.Written);
     }
 }
 

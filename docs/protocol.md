@@ -132,8 +132,10 @@ around the disc in LIVE. `L` lines do **not** count as a heartbeat.
 
 **`B`: brightness.** Settings live on the host and are sent after every v2 handshake and when the
 user changes them, so the pad stores nothing in flash. A pad that has never received `B` uses
-its built-in defaults (LIVE 12 %, MUTED 80 %, NO HOST 30 %). The NO HOST value takes effect when
-the host goes away, using the last value received. NO MIC uses the NO HOST brightness.
+its built-in defaults (LIVE 12 %, MUTED 80 %, NO HOST 30 %; 50 % for all three from pad firmware
+3.0). The NO HOST value takes effect when the host goes away, using the last value received. NO
+MIC uses the NO HOST brightness. From 3.0 the host has a single brightness setting, in 10 % steps,
+and sends the same value for all three.
 
 ### Pad → host (v2)
 
