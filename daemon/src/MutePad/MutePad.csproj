@@ -16,7 +16,7 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>3.1.0-dev</Version>
+    <Version>3.1.1-dev</Version>
   </PropertyGroup>
 
   <!-- CI drops the matching merged firmware image here so "Update pad firmware" works

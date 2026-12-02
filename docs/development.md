@@ -41,7 +41,7 @@ dotnet test tests/MutePad.Core.Tests
 dotnet publish src/MutePad -c Release -o publish
 dotnet tool restore
 dotnet wix extension add -g WixToolset.Util.wixext/5.0.2
-dotnet wix build installer/MutePad.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=3.1.0 -d ExePath=publish/MutePad.exe -o publish/MutePad.msi
+dotnet wix build installer/MutePad.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=3.1.1 -d ExePath=publish/MutePad.exe -o publish/MutePad.msi
 ```
 
 A local build bundles pad firmware only if `daemon/src/MutePad/firmware/mutepad-firmware.bin`
@@ -63,9 +63,9 @@ tests, build and MSI (Windows, with the firmware bundled in).
 To release, push a tag:
 
 ```powershell
-git tag -a v3.1.0 -m "MutePad 3.1.0"
-git push origin v3.1.0
+git tag -a v3.1.1 -m "MutePad 3.1.1"
+git push origin v3.1.1
 ```
 
-CI builds everything as `3.1.0` and creates a **draft** release with `MutePad-3.1.0.msi`,
-`MutePad.exe`, `mutepad-firmware-3.1.0.bin` and `SHA256SUMS.txt`. Write the notes, then publish.
+CI builds everything as `3.1.1` and creates a **draft** release with `MutePad-3.1.1.msi`,
+`MutePad.exe`, `mutepad-firmware-3.1.1.bin` and `SHA256SUMS.txt`. Write the notes, then publish.
