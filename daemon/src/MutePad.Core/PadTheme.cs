@@ -54,17 +54,6 @@ public sealed record PadTheme(string Name, ScreenColors Live, ScreenColors Muted
         NoMic: new(0x0C1018, 0x8090A8));
 
     /// <summary>
-    /// Icy blue and snow white with a pink muted screen. LIVE stays a mid blue so the yellow
-    /// clip warning still reads on it.
-    /// </summary>
-    public static PadTheme SnowMiku { get; } = new(
-        "Snow Miku",
-        Live: new(0x1A6FA0, 0xF0FAFF),
-        Muted: new(0xE0457B, 0xFFFFFF),
-        NoHost: new(0xBFE6F5, 0x0E3A5A),
-        NoMic: new(0x1E2A40, 0xA8D8EA));
-
-    /// <summary>
     /// Kawaii pixel-art Miku in a Santa hat: she dances to your voice while LIVE and goes "shh"
     /// while MUTED, with snow falling. Pads before 3.1 show the colours with the mic icon.
     /// </summary>
@@ -78,7 +67,7 @@ public sealed record PadTheme(string Name, ScreenColors Live, ScreenColors Muted
         Scene = MikuScene,
     };
 
-    public static IReadOnlyList<PadTheme> BuiltIn { get; } = new[] { Classic, ColorBlindSafe, HighContrast, Midnight, SnowMiku, KawaiiMiku };
+    public static IReadOnlyList<PadTheme> BuiltIn { get; } = new[] { Classic, ColorBlindSafe, HighContrast, Midnight, KawaiiMiku };
 
     /// <summary>A built-in theme by name (case-insensitive), or Classic.</summary>
     public static PadTheme ByName(string? name) =>

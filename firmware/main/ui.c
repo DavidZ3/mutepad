@@ -64,6 +64,11 @@ static lv_color_t s_fg;
 #define NAME_Y     84
 #define NAME_WIDTH 120
 
+// On a scene the name moves down onto the snow bank (which starts 90 px below centre), where
+// the round panel and the level ring leave it less room.
+#define SCENE_NAME_Y     98
+#define SCENE_NAME_WIDTH 84
+
 static lv_point_t s_stem_pts[] = {
     {CX, CRADLE_CY + CRADLE_R}, {CX, CRADLE_CY + CRADLE_R + 14},
 };
@@ -100,6 +105,12 @@ static void scene_draw(lv_event_t *e)
             *dst++ = s_scene_pal[row[(x - obj.x1) / SCENE_SCALE]];
         }
     }
+}
+
+static void place_name(bool on_scene)
+{
+    lv_obj_set_width(s_name, on_scene ? SCENE_NAME_WIDTH : NAME_WIDTH);
+    lv_obj_align(s_name, LV_ALIGN_CENTER, 0, on_scene ? SCENE_NAME_Y : NAME_Y);
 }
 
 static lv_obj_t *make_line(lv_obj_t *parent, lv_point_t *pts, lv_coord_t width)
@@ -276,7 +287,7 @@ static void set_hidden(lv_obj_t *obj, bool hidden)
 
 static void apply_visibility(void)
 {
-    set_hidden(s_name, s_state == PAD_NO_HOST || !s_has_name || s_scene_on);
+    set_hidden(s_name, s_state == PAD_NO_HOST || !s_has_name);
     set_hidden(s_level, s_state != PAD_LIVE);
     set_hidden(s_peak, s_state != PAD_LIVE || s_peak_level <= 0);
     set_hidden(s_clip, s_state != PAD_LIVE || !s_clip_on);
@@ -352,7 +363,6 @@ void ui_show(const pad_t *pad)
     lv_obj_set_style_line_color(s_slash, fg, 0);
     lv_obj_set_style_text_color(s_warn, fg, 0);
     lv_obj_set_style_text_color(s_word, fg, 0);
-    lv_obj_set_style_text_color(s_name, fg, 0);
     lv_obj_set_style_arc_color(s_level, s_clip_on ? lv_color_hex(CLIP_COLOR) : fg, LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(s_peak, s_clip_on ? lv_color_hex(CLIP_COLOR) : fg, LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_spinner, fg, LV_PART_INDICATOR);
@@ -364,6 +374,11 @@ void ui_show(const pad_t *pad)
     if (s_scene_on && !scene_was_on) {
         scene_step(&s_scene_frame, state == PAD_LIVE, pad->level);  // no stale frame
     }
+    if (s_scene_on != scene_was_on) {
+        place_name(s_scene_on);
+    }
+    // on the scene the name sits on the pale snow bank, so it takes dark ink
+    lv_obj_set_style_text_color(s_name, s_scene_on ? lv_color_hex(scene_palette[SCENE_LASH]) : fg, 0);
     set_hidden(s_scene, !s_scene_on);
     lv_obj_invalidate(s_scene);
     set_hidden(s_mic, state == PAD_NO_HOST || s_scene_on);

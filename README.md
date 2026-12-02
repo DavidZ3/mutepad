@@ -13,8 +13,7 @@ app owns the real Windows mute state.
   a **peak hold** tick that marks your last peak for a second, then falls back.
 - **Clip indicator:** a CLIP warning and a yellow level ring when your mic clips, held for 1.5 s.
   It works at any Windows mic level, and it learns mics that clip below digital full scale.
-- **Themes:** Classic, Colour-blind safe (blue/orange), High contrast, Midnight, Snow Miku and
-  Kawaii Miku.
+- **Themes:** Classic, Colour-blind safe (blue/orange), High contrast, Midnight and Kawaii Miku.
 - **Kawaii Miku:** an animated pixel-art Miku in a Santa hat replaces the mic icon. She dances to
   your voice while you're live and goes "shh" while you're muted, with snow falling. Needs pad
   firmware 3.1.

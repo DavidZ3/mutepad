@@ -67,7 +67,7 @@ public class PadSessionV4Tests
         session.Pump(100);
         Assert.Empty(Lines(board, 'A'));
 
-        _options = _options with { Theme = PadTheme.SnowMiku };
+        _options = _options with { Theme = PadTheme.Midnight };
         session.Pump(100);
         Assert.Equal(new[] { "A0" }, Lines(board, 'A'));
     }

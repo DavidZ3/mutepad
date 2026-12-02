@@ -250,9 +250,9 @@ version as before. `A` is sent only to v4 pads.
 |---|---|---|
 | `A<scene>` | `A1` | Animated scene for the LIVE and MUTED screens: `0` none, `1` Kawaii Miku. One digit. |
 
-**`A`: scene.** A scene replaces the mic icon, the state word and the mic name on the LIVE and
-MUTED screens; the level ring, peak tick, clip warning, spinner and touch flash still draw on
-top of it. NO HOST and NO MIC keep their normal screens. The scene's sky is the screen's `C`
+**`A`: scene.** A scene replaces the mic icon and the state word on the LIVE and MUTED screens;
+the mic name, level ring, peak tick, clip warning, spinner and touch flash still draw on top of
+it (the name moves down onto the scene's snow, in dark text). NO HOST and NO MIC keep their normal screens. The scene's sky is the screen's `C`
 background colour and the rings use its foreground colour, so a scene comes with a matching
 theme. An unknown scene number means none. Every handshake turns the scene off until the host
 sends `A` again, so a host that doesn't know about scenes never inherits one. Like the colours,
