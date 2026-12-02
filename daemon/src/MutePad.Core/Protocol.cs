@@ -9,12 +9,12 @@ namespace MutePad.Core;
 /// </summary>
 public static class Protocol
 {
-    public const int Version = 3;
+    public const int Version = 4;
 
     public const string HelloV1 = "HELLO";
 
     /// <summary>First handshake attempt: our highest version. v2+ pads answer with the lower of the two.</summary>
-    public const string HelloVersioned = "HELLO 3";
+    public const string HelloVersioned = "HELLO 4";
     public const string HelloReplyV1 = "MUTEPAD v1";
     public const string ReplyPrefix = "MUTEPAD v";
     public const string BootPrefix = "MUTEPAD boot";
@@ -66,6 +66,12 @@ public static class Protocol
     /// <summary>Quarter turns clockwise, 0..3.</summary>
     public static string Rotation(int quarterTurns) =>
         "O" + (((quarterTurns % 4) + 4) % 4).ToString(CultureInfo.InvariantCulture);
+
+    // ---------- v4 ----------
+
+    /// <summary>Animated scene for the LIVE and MUTED screens, 0 (none) to 9.</summary>
+    public static string Scene(int scene) =>
+        "A" + Math.Clamp(scene, 0, 9).ToString(CultureInfo.InvariantCulture);
 }
 
 /// <summary>What the pad said about itself in the handshake.</summary>

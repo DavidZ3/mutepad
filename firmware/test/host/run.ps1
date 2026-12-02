@@ -9,7 +9,7 @@ $exe = Join-Path $out 'test_padcore.exe'
 
 gcc -std=c11 -Wall -Wextra -Werror -g `
     -I (Join-Path $core 'include') `
-    (Join-Path $here 'test_padcore.c') (Join-Path $core 'proto.c') (Join-Path $core 'pad.c') `
+    (Join-Path $here 'test_padcore.c') (Join-Path $core 'proto.c') (Join-Path $core 'pad.c') (Join-Path $core 'scene.c') -lm `
     -o $exe
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

@@ -34,3 +34,7 @@ void ui_pulse(void);
 
 // Clip warning: "CLIP" label and a yellow level ring. Only visible in LIVE.
 void ui_set_clip(bool on);
+
+// Animated scene (pad->scene) on the LIVE and MUTED screens, in place of the mic icon and
+// words. Call on every UI tick: it draws the next frame once SCENE_FRAME_MS have passed.
+void ui_scene_tick(const pad_t *pad, uint32_t now_ms);

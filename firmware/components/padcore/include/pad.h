@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "proto.h"
+#include "scene.h"
 
 #define PAD_HOST_TIMEOUT_MS 3000u  // no state line for this long -> NO_HOST
 #define PAD_TAP_DEBOUNCE_MS 300u   // ignore presses this soon after an accepted one
@@ -78,6 +79,7 @@ typedef struct {
     uint32_t peak_fall_from_ms;  // the peak starts falling at this time
     bool clip_seen;
     uint32_t clip_until_ms;
+    int scene;                 // animated scene for LIVE and MUTED (scene.h), 0 = none
 } pad_t;
 
 // Starts in PAD_NO_HOST, protocol 1, default brightness, no name.
@@ -136,3 +138,10 @@ bool pad_on_clip(pad_t *pad, uint32_t now_ms);
 
 // True while the clip warning should show: LIVE and within PAD_CLIP_HOLD_MS of the last K.
 bool pad_clip_active(const pad_t *pad, uint32_t now_ms);
+
+// A line (v4): which scene to show on the LIVE and MUTED screens. Unknown ids mean none.
+// A new handshake turns the scene off until the host sends A again. Returns true if it changed.
+bool pad_set_scene(pad_t *pad, int scene);
+
+// True while the current screen shows the scene instead of the mic icon.
+bool pad_scene_active(const pad_t *pad);

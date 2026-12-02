@@ -9,6 +9,18 @@ public readonly record struct ScreenColors(int Bg, int Fg);
 /// </summary>
 public sealed record PadTheme(string Name, ScreenColors Live, ScreenColors Muted, ScreenColors NoHost, ScreenColors NoMic)
 {
+    /// <summary>No animation: the mic icon and words.</summary>
+    public const int NoScene = 0;
+
+    /// <summary>Kawaii pixel-art Christmas Miku (pad firmware scene 1).</summary>
+    public const int MikuScene = 1;
+
+    /// <summary>
+    /// Animated scene the pad shows on LIVE and MUTED, sent to v4 pads as an A line. Older pads
+    /// just get the colours.
+    /// </summary>
+    public int Scene { get; init; } = NoScene;
+
     /// <summary>The look of MutePad 1.0/2.0 and the pad's built-in colours.</summary>
     public static PadTheme Classic { get; } = new(
         "Classic",
@@ -52,7 +64,21 @@ public sealed record PadTheme(string Name, ScreenColors Live, ScreenColors Muted
         NoHost: new(0xBFE6F5, 0x0E3A5A),
         NoMic: new(0x1E2A40, 0xA8D8EA));
 
-    public static IReadOnlyList<PadTheme> BuiltIn { get; } = new[] { Classic, ColorBlindSafe, HighContrast, Midnight, SnowMiku };
+    /// <summary>
+    /// Kawaii pixel-art Miku in a Santa hat: she dances to your voice while LIVE and goes "shh"
+    /// while MUTED, with snow falling. Pads before 3.1 show the colours with the mic icon.
+    /// </summary>
+    public static PadTheme KawaiiMiku { get; } = new(
+        "Kawaii Miku",
+        Live: new(0x2B2F6B, 0xF0FAFF),
+        Muted: new(0x5B2A4E, 0xF0FAFF),
+        NoHost: new(0xBFE6F5, 0x0E3A5A),
+        NoMic: new(0x1E2A40, 0xA8D8EA))
+    {
+        Scene = MikuScene,
+    };
+
+    public static IReadOnlyList<PadTheme> BuiltIn { get; } = new[] { Classic, ColorBlindSafe, HighContrast, Midnight, SnowMiku, KawaiiMiku };
 
     /// <summary>A built-in theme by name (case-insensitive), or Classic.</summary>
     public static PadTheme ByName(string? name) =>

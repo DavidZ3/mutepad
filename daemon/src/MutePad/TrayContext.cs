@@ -342,6 +342,12 @@ internal sealed class TrayContext : ApplicationContext
     /// <summary>v3 settings need 3.0 pad firmware; say so in the menu instead of failing silently.</summary>
     private string V3Note => _status?.Pad is { Version: < 3 } ? " (needs pad firmware 3.0)" : "";
 
+    /// <summary>An animated theme on a pre-3.1 pad shows only its colours; say so.</summary>
+    private string ThemeNote(PadTheme theme) =>
+        V3Note.Length == 0 && theme.Scene != PadTheme.NoScene && _status?.Pad is { Version: < 4 }
+            ? " (animation needs pad firmware 3.1)"
+            : V3Note;
+
     private void FillThemeMenu()
     {
         _themeMenu.DropDownItems.Clear();
@@ -349,7 +355,7 @@ internal sealed class TrayContext : ApplicationContext
         foreach (PadTheme theme in PadTheme.BuiltIn)
         {
             string name = theme.Name;
-            _themeMenu.DropDownItems.Add(new ToolStripMenuItem(name + (name == current ? V3Note : ""), null, (_, _) =>
+            _themeMenu.DropDownItems.Add(new ToolStripMenuItem(name + (name == current ? ThemeNote(theme) : ""), null, (_, _) =>
             {
                 _settings.Theme = name;
                 ApplySettings($"theme: {name}");

@@ -213,6 +213,8 @@ public sealed class PadSession
 
     private bool IsV3 => Info is { Version: >= 3 };
 
+    private bool IsV4 => Info is { Version: >= 4 };
+
     private void HandleLine(string line)
     {
         PadOptions options = _options();
@@ -280,6 +282,10 @@ public sealed class PadSession
                     {
                         _transport.WriteLine(line);
                     }
+                }
+                if (IsV4 && (first || options.EffectiveTheme.Scene != before!.EffectiveTheme.Scene))
+                {
+                    _transport.WriteLine(Protocol.Scene(options.EffectiveTheme.Scene));
                 }
                 if (IsV3 && (first || options.Rotation != before!.Rotation))
                 {

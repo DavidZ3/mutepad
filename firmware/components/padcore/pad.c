@@ -24,6 +24,7 @@ void pad_on_hello(pad_t *pad, int version)
 {
     pad->proto = version < 1 ? 1 : version;
     pad->press_open = false;  // never send a release the new session has no press for
+    pad->scene = SCENE_NONE;  // a host that doesn't know scenes must not inherit one
 }
 
 bool pad_on_host_state(pad_t *pad, pad_host_state_t host, uint32_t now_ms)
@@ -228,4 +229,19 @@ bool pad_on_clip(pad_t *pad, uint32_t now_ms)
     pad->clip_seen = true;
     pad->clip_until_ms = now_ms + PAD_CLIP_HOLD_MS;
     return !was_active;
+}
+
+bool pad_set_scene(pad_t *pad, int scene)
+{
+    if (scene < 0 || scene >= SCENE_COUNT) {
+        scene = SCENE_NONE;
+    }
+    const bool changed = pad->scene != scene;
+    pad->scene = scene;
+    return changed;
+}
+
+bool pad_scene_active(const pad_t *pad)
+{
+    return pad->scene != SCENE_NONE && (pad->state == PAD_LIVE || pad->state == PAD_MUTED);
 }

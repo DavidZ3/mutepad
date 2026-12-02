@@ -11,7 +11,8 @@ Two rules hold in every version:
 2. **Unknown lines are ignored** by both sides. This is what lets a newer side add messages
    without breaking an older one.
 
-Version 1 shipped in MutePad 1.0, version 2 in MutePad 2.0 and version 3 in MutePad 3.0.
+Version 1 shipped in MutePad 1.0, version 2 in MutePad 2.0, version 3 in MutePad 3.0 and
+version 4 in MutePad 3.1.
 
 ---
 
@@ -232,6 +233,35 @@ How the host decides (host-side only; the pad just shows what it's told):
 **Peak hold** needs no protocol: the 3.0 pad works it out from the `L` values, so it also works
 with a 2.0 host. The highest recent level shows as a tick on the ring for 1 s, then falls at 60
 level units a second, never below the current level.
+
+---
+
+## Version 4 (MutePad 3.1)
+
+Version 4 adds animated scenes. Everything in versions 1 to 3 still works unchanged. The host
+sends `HELLO 4`; a v4 pad replies `MUTEPAD v4 fw=... board=...`, older pads reply with their own
+version as before. `A` is sent only to v4 pads.
+
+**After a v4 handshake** the host sends, in this order: `B` lines, `C` lines, `A`, `O`, `N`, `S`.
+
+### Host → pad (v4)
+
+| Line | Example | Meaning |
+|---|---|---|
+| `A<scene>` | `A1` | Animated scene for the LIVE and MUTED screens: `0` none, `1` Kawaii Miku. One digit. |
+
+**`A`: scene.** A scene replaces the mic icon, the state word and the mic name on the LIVE and
+MUTED screens; the level ring, peak tick, clip warning, spinner and touch flash still draw on
+top of it. NO HOST and NO MIC keep their normal screens. The scene's sky is the screen's `C`
+background colour and the rings use its foreground colour, so a scene comes with a matching
+theme. An unknown scene number means none. Every handshake turns the scene off until the host
+sends `A` again, so a host that doesn't know about scenes never inherits one. Like the colours,
+the scene is a theme setting on the host; older pads just get the theme's colours.
+
+**Scene 1, Kawaii Miku.** A pixel-art Miku in a Santa hat and scarf, with snow falling. In LIVE
+she dances, faster and bigger as the `L` level rises, and sings when it's loud; in MUTED she
+closes her eyes and holds a finger to her lips. It is drawn on an 80 x 80 grid, scaled 3x, at
+12.5 frames a second.
 
 ---
 

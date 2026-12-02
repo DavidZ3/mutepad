@@ -1,6 +1,8 @@
 #include "ui.h"
 
 #include "board.h"
+#include "esp_random.h"
+#include "scene.h"
 
 // Per-state word. Colours come from the pad (host theme via C lines, defaults in pad.h) and so
 // does the backlight (B lines).
@@ -39,6 +41,11 @@ static lv_obj_t *s_peak;     // peak-hold tick on the level ring (LIVE only)
 static lv_obj_t *s_spinner;   // shown while a request is unanswered
 static lv_obj_t *s_pulse;     // edge flash on an accepted touch
 static lv_obj_t *s_clip;      // "CLIP" label near the top
+static lv_obj_t *s_scene;     // animated scene, drawn straight into LVGL's buffer
+static scene_t s_scene_frame;
+static lv_color_t s_scene_pal[SCENE_PALETTE_SIZE];
+static bool s_scene_on;
+static uint32_t s_scene_last_ms;
 static pad_state_t s_state = PAD_NO_HOST;
 static bool s_has_name;
 static bool s_clip_on;
@@ -72,6 +79,29 @@ static void make_passive(lv_obj_t *obj)
     lv_obj_clear_flag(obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 }
 
+// Scales the scene's 80x80 frame up SCENE_SCALE times into whatever part of the screen LVGL
+// is drawing now. No frame buffer of our own: LVGL draws in strips, so only the strip's rows
+// are written.
+static void scene_draw(lv_event_t *e)
+{
+    lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+    lv_area_t obj;
+    lv_obj_get_coords(lv_event_get_target(e), &obj);
+    lv_area_t clip;
+    if (!_lv_area_intersect(&clip, &obj, ctx->clip_area)) {
+        return;
+    }
+    const lv_coord_t buf_w = lv_area_get_width(ctx->buf_area);
+    lv_color_t *buf = ctx->buf;
+    for (lv_coord_t y = clip.y1; y <= clip.y2; y++) {
+        const uint8_t *row = &s_scene_frame.px[((y - obj.y1) / SCENE_SCALE) * SCENE_SIZE];
+        lv_color_t *dst = buf + (y - ctx->buf_area->y1) * buf_w + (clip.x1 - ctx->buf_area->x1);
+        for (lv_coord_t x = clip.x1; x <= clip.x2; x++) {
+            *dst++ = s_scene_pal[row[(x - obj.x1) / SCENE_SCALE]];
+        }
+    }
+}
+
 static lv_obj_t *make_line(lv_obj_t *parent, lv_point_t *pts, lv_coord_t width)
 {
     lv_obj_t *line = lv_line_create(parent);
@@ -101,6 +131,19 @@ void ui_init(lv_event_cb_t on_touch)
     lv_obj_add_event_cb(s_disc, on_touch, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(s_disc, on_touch, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(s_disc, on_touch, LV_EVENT_PRESS_LOST, NULL);
+
+    // Scene: under everything else, so the rings, spinner and flashes draw over it.
+    for (int i = 1; i < SCENE_PALETTE_SIZE; i++) {
+        s_scene_pal[i] = lv_color_hex(scene_palette[i]);
+    }
+    scene_init(&s_scene_frame, esp_random());
+    s_scene = lv_obj_create(s_disc);
+    lv_obj_remove_style_all(s_scene);
+    lv_obj_set_size(s_scene, SCENE_SIZE * SCENE_SCALE, SCENE_SIZE * SCENE_SCALE);
+    lv_obj_set_pos(s_scene, 0, 0);
+    lv_obj_add_event_cb(s_scene, scene_draw, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_add_flag(s_scene, LV_OBJ_FLAG_HIDDEN);
+    make_passive(s_scene);
 
     // Mic: capsule, cradle arc, stem, base. Children use screen coordinates.
     s_mic = lv_obj_create(s_disc);
@@ -233,7 +276,7 @@ static void set_hidden(lv_obj_t *obj, bool hidden)
 
 static void apply_visibility(void)
 {
-    set_hidden(s_name, s_state == PAD_NO_HOST || !s_has_name);
+    set_hidden(s_name, s_state == PAD_NO_HOST || !s_has_name || s_scene_on);
     set_hidden(s_level, s_state != PAD_LIVE);
     set_hidden(s_peak, s_state != PAD_LIVE || s_peak_level <= 0);
     set_hidden(s_clip, s_state != PAD_LIVE || !s_clip_on);
@@ -315,13 +358,32 @@ void ui_show(const pad_t *pad)
     lv_obj_set_style_arc_color(s_spinner, fg, LV_PART_INDICATOR);
     lv_obj_set_style_border_color(s_pulse, fg, 0);
 
-    set_hidden(s_mic, state == PAD_NO_HOST);
-    set_hidden(s_slash_gap, state != PAD_MUTED);
-    set_hidden(s_slash, state != PAD_MUTED);
+    const bool scene_was_on = s_scene_on;
+    s_scene_on = pad_scene_active(pad);
+    s_scene_pal[SCENE_BG] = bg;
+    if (s_scene_on && !scene_was_on) {
+        scene_step(&s_scene_frame, state == PAD_LIVE, pad->level);  // no stale frame
+    }
+    set_hidden(s_scene, !s_scene_on);
+    lv_obj_invalidate(s_scene);
+    set_hidden(s_mic, state == PAD_NO_HOST || s_scene_on);
+    set_hidden(s_slash_gap, state != PAD_MUTED || s_scene_on);
+    set_hidden(s_slash, state != PAD_MUTED || s_scene_on);
     set_hidden(s_warn, state != PAD_NO_HOST);
+    set_hidden(s_word, s_scene_on);
     lv_label_set_text(s_word, WORDS[state]);
     lv_arc_set_value(s_level, (int16_t)pad->level);
     apply_visibility();
 
     board_set_backlight(pad_backlight(pad));
+}
+
+void ui_scene_tick(const pad_t *pad, uint32_t now_ms)
+{
+    if (!s_scene_on || (uint32_t)(now_ms - s_scene_last_ms) < SCENE_FRAME_MS) {
+        return;
+    }
+    s_scene_last_ms = now_ms;
+    scene_step(&s_scene_frame, pad->state == PAD_LIVE, pad->level);
+    lv_obj_invalidate(s_scene);
 }

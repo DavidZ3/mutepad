@@ -4,6 +4,7 @@
 
 #include "pad.h"
 #include "proto.h"
+#include "scene.h"
 
 static int s_failures;
 static int s_checks;
@@ -230,7 +231,8 @@ static void test_proto_negotiate(void)
 {
     CHECK(proto_negotiate(1) == 1);
     CHECK(proto_negotiate(2) == 2);
-    CHECK(proto_negotiate(3) == PROTO_VERSION);
+    CHECK(proto_negotiate(3) == 3);
+    CHECK(proto_negotiate(4) == PROTO_VERSION);
     CHECK(proto_negotiate(999) == PROTO_VERSION);
     CHECK(proto_negotiate(0) == 1);
 }
@@ -604,15 +606,16 @@ static void test_proto_v3_rejects(void)
     }
 }
 
-static void test_proto_negotiates_v3(void)
+static void test_proto_negotiates_v4(void)
 {
-    CHECK(PROTO_VERSION == 3);
+    CHECK(PROTO_VERSION == 4);
+    CHECK(proto_negotiate(4) == 4);
     CHECK(proto_negotiate(3) == 3);
     CHECK(proto_negotiate(2) == 2);
-    CHECK(proto_negotiate(9) == 3);
+    CHECK(proto_negotiate(9) == 4);
     char buf[96];
-    CHECK(proto_format_hello(buf, sizeof buf, 3, "3.0.0", "ws-s3-lcd-1.28") > 0);
-    CHECK(strcmp(buf, "MUTEPAD v3 fw=3.0.0 board=ws-s3-lcd-1.28\n") == 0);
+    CHECK(proto_format_hello(buf, sizeof buf, 4, "3.1.0", "ws-s3-lcd-1.28") > 0);
+    CHECK(strcmp(buf, "MUTEPAD v4 fw=3.1.0 board=ws-s3-lcd-1.28\n") == 0);
 }
 
 static void test_pad_v3_hello_keeps_press_release(void)
@@ -776,6 +779,137 @@ static void test_pad_clip_across_wraparound(void)
     CHECK(pad_clip_active(&pad, 0xFFFFFF00u + PAD_CLIP_HOLD_MS) == false);
 }
 
+/* ---------- v4: scenes ---------- */
+
+static void test_proto_v4_scene_line(void)
+{
+    proto_parser_t p;
+    proto_event_t ev;
+    proto_init(&p);
+    CHECK(feed_ev(&p, "A1\n", &ev) == PROTO_SCENE && ev.value == 1);
+    CHECK(feed_ev(&p, "A0\r\n", &ev) == PROTO_SCENE && ev.value == 0);
+    CHECK(feed_ev(&p, "A9\n", &ev) == PROTO_SCENE && ev.value == 9);
+    const char *bad[] = {"A\n", "A10\n", "A-1\n", "a1\n", "Ax\n", "A 1\n"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        CHECK(feed_str(&p, bad[i]) == PROTO_UNKNOWN);
+    }
+}
+
+static void test_pad_scene(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    CHECK(pad.scene == SCENE_NONE);
+    pad_on_hello(&pad, 4);
+    CHECK(pad_set_scene(&pad, SCENE_MIKU) == true);
+    CHECK(pad_set_scene(&pad, SCENE_MIKU) == false);
+    CHECK(pad_scene_active(&pad) == false);  // NO HOST keeps its own screen
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad_scene_active(&pad) == true);
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 10);
+    CHECK(pad_scene_active(&pad) == true);
+    pad_on_host_state(&pad, PAD_HOST_NO_MIC, 20);
+    CHECK(pad_scene_active(&pad) == false);  // so does NO MIC
+    CHECK(pad_set_scene(&pad, 7) == true);   // unknown id: none
+    CHECK(pad.scene == SCENE_NONE);
+    pad_set_scene(&pad, SCENE_MIKU);
+    pad_on_hello(&pad, 3);                   // a new host has to ask again
+    CHECK(pad.scene == SCENE_NONE);
+}
+
+static int count_colour(const scene_t *s, uint8_t c)
+{
+    int n = 0;
+    for (int k = 0; k < SCENE_SIZE * SCENE_SIZE; k++) {
+        n += s->px[k] == c;
+    }
+    return n;
+}
+
+static uint8_t at(const scene_t *s, int x, int y)
+{
+    return s->px[y * SCENE_SIZE + x];
+}
+
+static void test_scene_deterministic(void)
+{
+    static scene_t a, b;
+    scene_init(&a, 42);
+    scene_init(&b, 42);
+    for (int i = 0; i < 200; i++) {
+        const bool live = (i / 50) % 2 == 0;
+        scene_step(&a, live, i % 101);
+        scene_step(&b, live, i % 101);
+    }
+    CHECK(memcmp(a.px, b.px, sizeof a.px) == 0);
+}
+
+static void test_scene_palette_in_range(void)
+{
+    static scene_t s;
+    scene_init(&s, 1);
+    bool ok = true;
+    for (int i = 0; i < 300; i++) {
+        scene_step(&s, i % 120 < 80, (i * 37) % 101);
+        for (int k = 0; k < SCENE_SIZE * SCENE_SIZE; k++) {
+            ok = ok && s.px[k] < SCENE_PALETTE_SIZE;
+        }
+    }
+    CHECK(ok);
+}
+
+static void test_scene_draws_miku(void)
+{
+    static scene_t s;
+    scene_init(&s, 7);
+    scene_step(&s, true, 0);
+    CHECK(count_colour(&s, SCENE_HAIR) > 400);     // twin tails and head
+    CHECK(count_colour(&s, SCENE_SKIN) > 150);     // face
+    CHECK(count_colour(&s, SCENE_OL_HAIR) > 100);  // outlined
+    CHECK(count_colour(&s, SCENE_RED) > 30);       // Santa hat and scarf
+    CHECK(count_colour(&s, SCENE_GROUND) > 300);   // snow on the ground
+    CHECK(at(&s, 40, 36) == SCENE_SKIN);           // her face is in the middle
+}
+
+static void test_scene_live_dances_muted_shushes(void)
+{
+    static scene_t s;
+    scene_init(&s, 3);
+    scene_step(&s, true, 50);
+    CHECK(count_colour(&s, SCENE_IRIS_DARK) > 10);  // eyes open
+    scene_step(&s, false, 0);
+    CHECK(count_colour(&s, SCENE_IRIS_DARK) == 0);  // eyes closed
+    CHECK(at(&s, 38, 39) == SCENE_SKIN && at(&s, 38, 41) == SCENE_SKIN);  // finger over her lips
+    const float phase = s.phase;
+    scene_step(&s, false, 100);
+    CHECK(s.phase == phase);  // no dancing while muted
+}
+
+static void test_scene_dance_follows_level(void)
+{
+    static scene_t quiet, loud;
+    scene_init(&quiet, 5);
+    scene_init(&loud, 5);
+    for (int i = 0; i < 5; i++) {
+        scene_step(&quiet, true, 0);
+        scene_step(&loud, true, 100);
+    }
+    CHECK(loud.phase > quiet.phase * 3.0f);
+    CHECK(quiet.phase > 0.0f);  // she sways a little even in silence
+}
+
+static void test_scene_runs_for_days(void)
+{
+    static scene_t s;
+    scene_init(&s, 9);
+    for (int i = 0; i < 100000; i++) {
+        scene_step(&s, true, (i * 13) % 101);
+    }
+    CHECK(s.phase >= 0.0f && s.phase < 6.3f);
+    CHECK(s.wave >= 0.0f && s.wave < 6.3f);
+    CHECK(count_colour(&s, SCENE_HAIR) > 400);
+}
+
 int main(void)
 {
     test_proto_v1_lines();
@@ -826,7 +960,7 @@ int main(void)
 
     test_proto_v3_lines();
     test_proto_v3_rejects();
-    test_proto_negotiates_v3();
+    test_proto_negotiates_v4();
     test_pad_v3_hello_keeps_press_release();
     test_pad_default_colors_are_classic();
     test_pad_set_colors();
@@ -838,6 +972,14 @@ int main(void)
     test_pad_clip_only_in_live();
     test_pad_clip_cleared_by_host_timeout();
     test_pad_clip_across_wraparound();
+    test_proto_v4_scene_line();
+    test_pad_scene();
+    test_scene_deterministic();
+    test_scene_palette_in_range();
+    test_scene_draws_miku();
+    test_scene_live_dances_muted_shushes();
+    test_scene_dance_follows_level();
+    test_scene_runs_for_days();
 
     printf("%d checks, %d failed\n", s_checks, s_failures);
     return s_failures ? 1 : 0;

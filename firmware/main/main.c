@@ -3,7 +3,7 @@
 // Serial protocol on UART0 (the CH343 USB-serial), 115200 baud, line based.
 // See docs/protocol.md. In short:
 //   host -> board: HELLO [n], S0 / S1 / SX (state + heartbeat), N<name>, L<level>, B<state><pct>,
-//                  C<state><bg><fg>, O<rot>, K (v3)
+//                  C<state><bg><fg>, O<rot>, K (v3), A<scene> (v4)
 //   board -> host: handshake reply, boot announce, T (v1) or P/R (v2)
 // Logging is limited to errors (sdkconfig.defaults) so it does not mix into the protocol.
 
@@ -123,6 +123,7 @@ static void on_pad_tick(lv_timer_t *t)
     update_waiting(now);
     update_clip(now);
     update_peak(now);  // lets a held peak fall while no L lines arrive
+    ui_scene_tick(&s_pad, now);
 }
 
 // Link task. Takes the LVGL lock for anything that touches s_pad or the screen.
@@ -139,7 +140,11 @@ static void handle_message(const proto_event_t *ev)
     switch (ev->type) {
     case PROTO_HELLO: {
         const int version = proto_negotiate(ev->value);
-        pad_on_hello(&s_pad, version);
+        const bool had_scene = pad_scene_active(&s_pad);
+        pad_on_hello(&s_pad, version);  // turns any scene off until the host asks again
+        if (had_scene) {
+            ui_show(&s_pad);
+        }
         char reply[96];
         if (proto_format_hello(reply, sizeof reply, version, fw_version(), BOARD_ID) > 0) {
             link_send(reply);
@@ -173,6 +178,11 @@ static void handle_message(const proto_event_t *ev)
     case PROTO_CLIP:
         pad_on_clip(&s_pad, now);
         update_clip(now);
+        break;
+    case PROTO_SCENE:
+        if (pad_set_scene(&s_pad, ev->value)) {
+            ui_show(&s_pad);
+        }
         break;
     case PROTO_NAME:
         if (pad_set_name(&s_pad, ev->text)) {
