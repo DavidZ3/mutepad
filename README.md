@@ -53,7 +53,6 @@ connected over USB-C.
 | `daemon/src/MutePad.Core/` | Protocol, session, reconnect, level meter and ROM bootloader client; no Windows APIs |
 | `daemon/src/MutePad/` | The tray app: Core Audio (NAudio), serial, WMI port lookup |
 | `daemon/installer/` | Per-user MSI (WiX 5) |
-| `packaging/winget/` | Generates winget manifests for a release MSI |
 | `docs/protocol.md` | The serial protocol, v1 (MutePad 1.0), v2 (2.0) and v3 (3.0) |
 
 ### Firmware
@@ -103,5 +102,3 @@ git push origin v3.0.0
 
 CI builds everything as `3.0.0` and creates a **draft** release with `MutePad-3.0.0.msi`,
 `MutePad.exe`, `mutepad-firmware-3.0.0.bin` and `SHA256SUMS.txt`. Write the notes, then publish.
-Then `packaging/winget/New-WingetManifest.ps1 -Version 3.0.0 -Msi MutePad-3.0.0.msi` writes the
-winget manifests for that MSI.
