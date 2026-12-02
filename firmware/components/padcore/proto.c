@@ -73,9 +73,6 @@ static proto_msg_t classify(const char *line, proto_event_t *ev)
     if (strcmp(line, "K") == 0) {
         return PROTO_CLIP;
     }
-    if (line[0] == 'G' && parse_uint(line + 1, 100, &ev->value)) {
-        return PROTO_MARKER;
-    }
     if (line[0] == 'O' && line[1] >= '0' && line[1] <= '3' && line[2] == '\0') {
         ev->value = line[1] - '0';
         return PROTO_ROTATION;

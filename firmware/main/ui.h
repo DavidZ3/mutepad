@@ -22,9 +22,9 @@ void ui_set_name(const char *name);
 // Input level ring around the edge, 0..100. Only visible in LIVE.
 void ui_set_level(int level);
 
-// Mic level marker: a faint tick on the ring at the Windows mic level, 0..100 % of a turn
-// clockwise from 12 o'clock. -1 hides it. Only visible in LIVE.
-void ui_set_marker(int percent);
+// Peak-hold tick on the level ring at 0..100 (the ring's scale). 0 hides it. Only visible
+// in LIVE; turns the clip colour with the clip warning.
+void ui_set_peak(int peak);
 
 // Spinner ring while a request is unanswered for too long (tap feedback).
 void ui_set_waiting(bool waiting);

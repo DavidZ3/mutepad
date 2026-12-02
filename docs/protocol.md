@@ -184,15 +184,14 @@ and resets the pad. After that it runs a fresh handshake to confirm the new `fw`
 
 ## Version 3 (MutePad 3.0, in development)
 
-Version 3 adds colour themes, screen rotation, a clip indicator and a mic level marker. Everything in versions 1
+Version 3 adds colour themes, screen rotation and a clip indicator. Everything in versions 1
 and 2 still works unchanged, and the compatibility rules are the same as for version 2: the host
 sends `HELLO 3`, a v3 pad replies `MUTEPAD v3 fw=... board=...`, a v2 pad replies
 `MUTEPAD v2 ...` (the lower of the two versions), and a v1 pad ignores it (the host then falls
 back as in version 2). New lines are sent only to v3 pads.
 
 **After a v3 handshake** the host sends, in this order: `B` lines, `C` lines, `O`, `N`, `S`. Then
-it streams `L` (with `G` when the mic level changes, and `K` when clipping) and keeps the 1 s `S`
-heartbeat.
+it streams `L` (and `K` when clipping) and keeps the 1 s `S` heartbeat.
 
 ### Host → pad (v3)
 
@@ -201,7 +200,6 @@ heartbeat.
 | `C<state><bg><fg>` | `CL1E7B34FFFFFF` | Colours for one screen: `L` live, `M` muted, `N` no host, `X` no mic. `bg` and `fg` are 6 hex digits (RRGGBB, upper or lower case). |
 | `O<rot>` | `O1` | Screen rotation in quarter turns clockwise, `0` to `3`. |
 | `K` | `K` | The mic clipped (peak at or above -0.1 dBFS) just now. |
-| `G<0-100>` | `G54` | Mic level marker: the Windows mic level slider, in %. |
 
 **`C`: colours.** A theme is just four `C` lines; the theme names live on the host. The pad
 keeps colours in RAM, like brightness, and uses its built-in colours until it receives a `C`
@@ -229,11 +227,9 @@ How the host decides (host-side only; the pad just shows what it's told):
 - `K` is sent when a reading is within 0.1 dB of that top. Below -40 dB of software gain the
   host doesn't send `K`.
 
-**`G`: mic level marker.** The Windows mic level slider for the controlled mic, 0 to 100 %. The
-host sends it while it streams `L` and whenever it changes. The pad draws a faint tick on the ring
-at that fraction of a turn, clockwise from 12 o'clock (`G54` is just past half way, `G100` is at
-the top), in LIVE only. It is a separate scale from `L`'s dBFS. The pad forgets the marker on
-each `HELLO`, so a host that never sends `G` shows none.
+**Peak hold** needs no protocol: the 3.0 pad works it out from the `L` values, so it also works
+with a 2.0 host. The highest recent level shows as a tick on the ring for 1 s, then falls at 60
+level units a second, never below the current level.
 
 ---
 

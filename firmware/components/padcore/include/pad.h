@@ -17,6 +17,8 @@
 #define PAD_WAIT_SHOW_MS    500u   // unanswered request this old -> show "waiting"
 
 #define PAD_CLIP_HOLD_MS    1500u  // clip warning stays up this long after the last K
+#define PAD_PEAK_HOLD_MS    1000u  // peak tick stays put this long after a new peak
+#define PAD_PEAK_FALL_PER_S 60u    // then falls this many level units per second
 
 #define PAD_DEFAULT_BL_LIVE    12
 #define PAD_DEFAULT_BL_MUTED   80
@@ -69,7 +71,8 @@ typedef struct {
     uint32_t bg[PAD_STATE_COUNT];  // per-screen colours, indexed by pad_state_t
     uint32_t fg[PAD_STATE_COUNT];
     int rotation;              // quarter turns clockwise, 0..3
-    int marker;                // Windows mic level 0..100 % shown on the ring; -1 = none
+    int peak;                  // 0..100, peak-hold tick on the level ring; 0 = none
+    uint32_t peak_fall_from_ms;  // the peak starts falling at this time
     bool clip_seen;
     uint32_t clip_until_ms;
 } pad_t;
@@ -118,11 +121,11 @@ bool pad_set_colors(pad_t *pad, char which, uint32_t bg, uint32_t fg);
 // O line (v3): quarter turns clockwise, 0..3. Returns true if it changed.
 bool pad_set_rotation(pad_t *pad, int rotation);
 
-// G line (v3): the Windows mic level (0..100 %), marked on the ring at that fraction of a
-// turn. Returns true if it changed; out-of-range values are ignored. Reset to -1 (no
-// marker) by pad_init and each HELLO.
-// Returns true if it changed; out-of-range values are ignored.
-bool pad_set_marker(pad_t *pad, int percent);
+// Peak hold for the level ring, worked out on the pad from the L values (any v2+ host).
+// A level above the peak becomes the new peak and holds for PAD_PEAK_HOLD_MS, then the
+// peak falls at PAD_PEAK_FALL_PER_S, never below the level. Outside LIVE it is 0. Call
+// after each L line and on the UI tick; returns true if the peak changed (redraw).
+bool pad_update_peak(pad_t *pad, uint32_t now_ms);
 
 // K line (v3): the mic clipped. Only counts in LIVE. Returns true if the clip warning
 // was off and is now showing (so the caller should show it).

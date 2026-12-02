@@ -63,9 +63,6 @@ public interface IMicrophone
     /// </summary>
     float PeakGain => 1f;
 
-    /// <summary>The Windows mic level slider, 0..100 %, or null when unavailable.</summary>
-    int? VolumePercent => null;
-
     /// <summary>
     /// Raised (on any thread) when the mute state or the device may have changed. Listeners
     /// should only signal; the state is read back on the runner thread.

@@ -153,26 +153,6 @@ public class PadSessionV3Tests
     }
 
     [Fact]
-    public void Mic_level_marker_follows_the_mic_level_slider()
-    {
-        _mic.VolumePercent = 100;
-        var (board, session) = Connect(3);
-        session.Pump(500);
-        Assert.Equal(new[] { "G100" }, Lines(board, 'G'));
-
-        _mic.VolumePercent = 54;
-        for (int i = 0; i < 4; i++)
-        {
-            session.Pump(500);
-        }
-        Assert.Equal(new[] { "G100", "G54" }, Lines(board, 'G'));  // once per change
-
-        _mic.VolumePercent = null;  // unreadable: keep the last marker
-        session.Pump(500);
-        Assert.Equal(new[] { "G100", "G54" }, Lines(board, 'G'));
-    }
-
-    [Fact]
     public void A_codec_that_clips_below_full_scale_is_learned()
     {
         // The tested USB codec at 55 %: +0.38 dB of software gain, clipping at a meter
@@ -204,18 +184,6 @@ public class PadSessionV3Tests
         _clock.Advance(1000);
         session.Pump(500);
         Assert.DoesNotContain("K", board.Written);  // the other mic isn't known to clip there
-    }
-
-    [Fact]
-    public void Mic_level_marker_is_v3_only()
-    {
-        _mic.VolumePercent = 54;
-        var (board, session) = Connect(2);
-        for (int i = 0; i < 4; i++)
-        {
-            session.Pump(500);
-        }
-        Assert.Empty(Lines(board, 'G'));
     }
 
     [Fact]

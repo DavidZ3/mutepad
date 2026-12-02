@@ -582,9 +582,6 @@ static void test_proto_v3_lines(void)
     CHECK(feed_ev(&p, "O0\n", &ev) == PROTO_ROTATION && ev.value == 0);
     CHECK(feed_ev(&p, "O3\n", &ev) == PROTO_ROTATION && ev.value == 3);
     CHECK(feed_ev(&p, "K\n", &ev) == PROTO_CLIP);
-    CHECK(feed_ev(&p, "G0\n", &ev) == PROTO_MARKER && ev.value == 0);
-    CHECK(feed_ev(&p, "G73\n", &ev) == PROTO_MARKER && ev.value == 73);
-    CHECK(feed_ev(&p, "G100\n", &ev) == PROTO_MARKER && ev.value == 100);
 }
 
 static void test_proto_v3_rejects(void)
@@ -669,20 +666,63 @@ static void test_pad_rotation(void)
     CHECK(pad_set_rotation(&pad, 0) == true);
 }
 
-static void test_pad_marker(void)
+static void test_pad_peak_hold_then_fall(void)
 {
     pad_t pad;
     pad_init(&pad);
-    CHECK(pad.marker == -1);
-    CHECK(pad_set_marker(&pad, 64) == true);
-    CHECK(pad_set_marker(&pad, 64) == false);
-    CHECK(pad_set_marker(&pad, 101) == false);
-    CHECK(pad_set_marker(&pad, -1) == false);
-    CHECK(pad.marker == 64);
-    pad_on_hello(&pad, 2);  // a new session forgets the marker
-    CHECK(pad.marker == -1);
-    CHECK(pad_set_marker(&pad, 100) == true);
-    CHECK(pad_set_marker(&pad, 0) == true);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    CHECK(pad.peak == 0);
+
+    pad_set_level(&pad, 80);
+    CHECK(pad_update_peak(&pad, 1000) == true);
+    CHECK(pad.peak == 80);
+
+    pad_set_level(&pad, 20);  // the bar falls; the peak holds
+    CHECK(pad_update_peak(&pad, 1500) == false);
+    CHECK(pad_update_peak(&pad, 2000) == false);  // the hold ends here
+    CHECK(pad.peak == 80);
+
+    CHECK(pad_update_peak(&pad, 2500) == true);  // 0.5 s at 60/s
+    CHECK(pad.peak == 50);
+    for (uint32_t t = 2510; t <= 2900; t += 10) {  // called often: same rate
+        pad_update_peak(&pad, t);
+    }
+    CHECK(pad.peak >= 25 && pad.peak <= 27);  // 0.9 s of falling: 80 - 54
+    pad_update_peak(&pad, 5000);
+    CHECK(pad.peak == 20);  // never below the level
+}
+
+static void test_pad_peak_new_peak_restarts_hold(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_set_level(&pad, 50);
+    pad_update_peak(&pad, 0);
+    pad_set_level(&pad, 10);
+    pad_update_peak(&pad, 1500);  // 0.5 s past the hold: 50 - 30
+    CHECK(pad.peak == 20);
+    pad_set_level(&pad, 60);      // louder than the falling peak
+    CHECK(pad_update_peak(&pad, 1600) == true);
+    CHECK(pad.peak == 60);
+    pad_set_level(&pad, 0);
+    CHECK(pad_update_peak(&pad, 2599) == false);  // held again for a full second
+    CHECK(pad.peak == 60);
+}
+
+static void test_pad_peak_cleared_outside_live(void)
+{
+    pad_t pad;
+    pad_init(&pad);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 0);
+    pad_set_level(&pad, 70);
+    pad_update_peak(&pad, 0);
+    pad_on_host_state(&pad, PAD_HOST_MUTED, 100);
+    CHECK(pad_update_peak(&pad, 100) == true);
+    CHECK(pad.peak == 0);
+    pad_on_host_state(&pad, PAD_HOST_LIVE, 200);
+    CHECK(pad_update_peak(&pad, 200) == false);  // the level was cleared too
+    CHECK(pad.peak == 0);
 }
 
 static void test_pad_clip_holds_then_expires(void)
@@ -791,7 +831,9 @@ int main(void)
     test_pad_default_colors_are_classic();
     test_pad_set_colors();
     test_pad_rotation();
-    test_pad_marker();
+    test_pad_peak_hold_then_fall();
+    test_pad_peak_new_peak_restarts_hold();
+    test_pad_peak_cleared_outside_live();
     test_pad_clip_holds_then_expires();
     test_pad_clip_only_in_live();
     test_pad_clip_cleared_by_host_timeout();

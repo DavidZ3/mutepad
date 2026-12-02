@@ -140,23 +140,6 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
         }
     }
 
-    public int? VolumePercent
-    {
-        get
-        {
-            try
-            {
-                float? scalar = Device?.AudioEndpointVolume.MasterVolumeLevelScalar;
-                return scalar is float s ? (int)Math.Round(Math.Clamp(s, 0f, 1f) * 100f) : null;
-            }
-            catch (COMException)
-            {
-                _stale = true;
-                return null;
-            }
-        }
-    }
-
     public void SetMuted(bool muted)
     {
         try

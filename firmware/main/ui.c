@@ -35,20 +35,21 @@ static lv_obj_t *s_warn;      // NO HOST icon
 static lv_obj_t *s_word;
 static lv_obj_t *s_name;      // controlled mic's name, scrolls when too wide
 static lv_obj_t *s_level;     // input level ring (LIVE only)
-static lv_obj_t *s_marker;   // mic level marker on the ring (LIVE only)
+static lv_obj_t *s_peak;     // peak-hold tick on the level ring (LIVE only)
 static lv_obj_t *s_spinner;   // shown while a request is unanswered
 static lv_obj_t *s_pulse;     // edge flash on an accepted touch
 static lv_obj_t *s_clip;      // "CLIP" label near the top
 static pad_state_t s_state = PAD_NO_HOST;
 static bool s_has_name;
 static bool s_clip_on;
-static int s_marker_level = -1;
+static int s_peak_level;
 static lv_color_t s_fg;
 
 // Rings sit just inside the panel edge.
 #define RING_INSET 3
 #define RING_SIZE  (BOARD_LCD_H_RES - 2 * RING_INSET)
 #define RING_WIDTH 7
+#define PEAK_DEG   4  // peak tick width in degrees (about 8 px on the ring)
 
 // Text below the icon. The name sits low on the round panel, so keep it narrow enough
 // that its ends stay inside the rings.
@@ -172,20 +173,20 @@ void ui_init(lv_event_cb_t on_touch)
     lv_obj_set_style_pad_all(s_level, 0, LV_PART_MAIN);
     make_passive(s_level);
 
-    // Mic level marker: a short faint segment of the ring, drawn over the level bar.
-    s_marker = lv_arc_create(s_disc);
-    lv_obj_set_size(s_marker, RING_SIZE, RING_SIZE);
-    lv_obj_set_pos(s_marker, RING_INSET, RING_INSET);
-    lv_arc_set_rotation(s_marker, 270);
-    lv_obj_remove_style(s_marker, NULL, LV_PART_KNOB);
-    lv_obj_set_style_arc_opa(s_marker, LV_OPA_TRANSP, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_width(s_marker, RING_WIDTH, LV_PART_MAIN);
-    lv_obj_set_style_arc_rounded(s_marker, false, LV_PART_MAIN);
-    lv_obj_set_style_arc_opa(s_marker, LV_OPA_50, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(s_marker, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(s_marker, 0, LV_PART_MAIN);
-    make_passive(s_marker);
-    lv_obj_add_flag(s_marker, LV_OBJ_FLAG_HIDDEN);  // until a G line (apply_visibility needs every object)
+    // Peak-hold tick: a short solid segment of the ring ending at the peak, over the bar.
+    s_peak = lv_arc_create(s_disc);
+    lv_obj_set_size(s_peak, RING_SIZE, RING_SIZE);
+    lv_obj_set_pos(s_peak, RING_INSET, RING_INSET);
+    lv_arc_set_rotation(s_peak, 270);
+    lv_obj_remove_style(s_peak, NULL, LV_PART_KNOB);
+    lv_obj_set_style_arc_opa(s_peak, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(s_peak, RING_WIDTH, LV_PART_MAIN);
+    lv_obj_set_style_arc_rounded(s_peak, false, LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(s_peak, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_peak, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_peak, 0, LV_PART_MAIN);
+    make_passive(s_peak);
+    lv_obj_add_flag(s_peak, LV_OBJ_FLAG_HIDDEN);  // until a peak (apply_visibility needs every object)
 
     // Waiting spinner on the same ring.
     s_spinner = lv_spinner_create(s_disc, 1000, 60);
@@ -234,7 +235,7 @@ static void apply_visibility(void)
 {
     set_hidden(s_name, s_state == PAD_NO_HOST || !s_has_name);
     set_hidden(s_level, s_state != PAD_LIVE);
-    set_hidden(s_marker, s_state != PAD_LIVE || s_marker_level < 0);
+    set_hidden(s_peak, s_state != PAD_LIVE || s_peak_level <= 0);
     set_hidden(s_clip, s_state != PAD_LIVE || !s_clip_on);
 }
 
@@ -242,17 +243,18 @@ void ui_set_clip(bool on)
 {
     s_clip_on = on;
     lv_obj_set_style_arc_color(s_level, on ? lv_color_hex(CLIP_COLOR) : s_fg, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(s_peak, on ? lv_color_hex(CLIP_COLOR) : s_fg, LV_PART_MAIN);
     apply_visibility();
 }
 
-void ui_set_marker(int percent)
+void ui_set_peak(int peak)
 {
-    s_marker_level = percent;
-    // 2 degrees wide, centred on the level's angle (0 = 12 o'clock, clockwise); kept off
-    // 0/360 so the segment never wraps
-    int angle = percent * 360 / 100;
-    angle = angle < 1 ? 1 : angle > 359 ? 359 : angle;
-    lv_arc_set_bg_angles(s_marker, (uint16_t)(angle - 1), (uint16_t)(angle + 1));
+    s_peak_level = peak;
+    // PEAK_DEG wide, ending at the peak's angle (0 = 12 o'clock, clockwise); kept clear of 0
+    // so the segment never wraps
+    int end = peak * 360 / 100;
+    end = end < PEAK_DEG ? PEAK_DEG : end;
+    lv_arc_set_bg_angles(s_peak, (uint16_t)(end - PEAK_DEG), (uint16_t)end);
     apply_visibility();
 }
 
@@ -309,7 +311,7 @@ void ui_show(const pad_t *pad)
     lv_obj_set_style_text_color(s_word, fg, 0);
     lv_obj_set_style_text_color(s_name, fg, 0);
     lv_obj_set_style_arc_color(s_level, s_clip_on ? lv_color_hex(CLIP_COLOR) : fg, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(s_marker, fg, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_peak, s_clip_on ? lv_color_hex(CLIP_COLOR) : fg, LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_spinner, fg, LV_PART_INDICATOR);
     lv_obj_set_style_border_color(s_pulse, fg, 0);
 

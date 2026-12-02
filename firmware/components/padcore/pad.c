@@ -18,14 +18,12 @@ void pad_init(pad_t *pad)
     pad->fg[PAD_MUTED] = PAD_DEFAULT_FG_MUTED;
     pad->bg[PAD_NO_MIC] = PAD_DEFAULT_BG_NO_MIC;
     pad->fg[PAD_NO_MIC] = PAD_DEFAULT_FG_NO_MIC;
-    pad->marker = -1;
 }
 
 void pad_on_hello(pad_t *pad, int version)
 {
     pad->proto = version < 1 ? 1 : version;
     pad->press_open = false;  // never send a release the new session has no press for
-    pad->marker = -1;         // a pre-v3 host never sends G, so don't keep an old marker
 }
 
 bool pad_on_host_state(pad_t *pad, pad_host_state_t host, uint32_t now_ms)
@@ -194,13 +192,25 @@ bool pad_set_rotation(pad_t *pad, int rotation)
     return true;
 }
 
-bool pad_set_marker(pad_t *pad, int percent)
+bool pad_update_peak(pad_t *pad, uint32_t now_ms)
 {
-    if (percent < 0 || percent > 100 || percent == pad->marker) {
-        return false;
+    const int old = pad->peak;
+    if (pad->state != PAD_LIVE) {
+        pad->peak = 0;
+    } else if (pad->level > pad->peak) {
+        pad->peak = pad->level;
+        pad->peak_fall_from_ms = now_ms + PAD_PEAK_HOLD_MS;
+    } else {
+        // signed difference: past the hold (wraparound-safe)
+        const int32_t falling_ms = (int32_t)(now_ms - pad->peak_fall_from_ms);
+        const int fall = falling_ms > 0 ? (int)((uint32_t)falling_ms * PAD_PEAK_FALL_PER_S / 1000u) : 0;
+        if (fall > 0) {
+            pad->peak = (pad->peak - fall > pad->level) ? pad->peak - fall : pad->level;
+            // keep the remainder so the fall rate doesn't depend on how often this is called
+            pad->peak_fall_from_ms += (uint32_t)fall * 1000u / PAD_PEAK_FALL_PER_S;
+        }
     }
-    pad->marker = percent;
-    return true;
+    return pad->peak != old;
 }
 
 bool pad_clip_active(const pad_t *pad, uint32_t now_ms)

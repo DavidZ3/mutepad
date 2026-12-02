@@ -166,12 +166,6 @@ public sealed class PadSession
         }
         float gain = _mic.PeakGain;
         float top = TopPeak(peak, gain);
-        // v3: mark the mic level slider on the ring, when it changes
-        if (IsV3 && _mic.VolumePercent is int volume && volume != _lastMarker)
-        {
-            _transport.WriteLine(Protocol.Marker(volume));
-            _lastMarker = volume;
-        }
         // v3: flag clipping at the input, rate-limited while it continues
         if (IsV3 && IsClipping(peak, gain, top) && (_lastClipMs is null || now - _lastClipMs >= Protocol.ClipIntervalMs))
         {
@@ -187,17 +181,14 @@ public sealed class PadSession
         _lastLevel = -1;  // so returning to LIVE sends the current level at once
         _nextLevelMs = 0;
         _lastClipMs = null;
-        _lastMarker = -1;  // resend on returning to LIVE (the pad keeps it, but cheaply safe)
     }
 
     private long? _lastClipMs;
-    private int _lastMarker = -1;
     private readonly InputCeiling _inputCeiling = new();
     private string? _ceilingDevice;  // the mic _inputCeiling was learned on
 
-    // The highest meter reading the input can produce (where the bar tops out): its clipping
-    // point (learned, see InputCeiling) times any software mic level, which Windows applies
-    // before the meter.
+    // The highest meter reading the input can produce: its clipping point (learned, see
+    // InputCeiling) times any software mic level, which Windows applies before the meter.
     // The meter itself stops at 1. Feeds the learning with this reading first, so the
     // reading that confirms a ceiling already counts as clipping.
     private float TopPeak(float peak, float gain)

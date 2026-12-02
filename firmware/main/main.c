@@ -22,7 +22,7 @@
 
 #define LINK_UART    UART_NUM_0
 #define LINK_RX_BUF  1024
-#define PAD_TICK_MS  100
+#define PAD_TICK_MS  40   // also paces the peak tick's fall (25 steps a second)
 #define BOARD_ID     "ws-s3-lcd-1.28"
 
 // Guarded by the LVGL port lock: touched from the LVGL task (touches, tick timer)
@@ -105,6 +105,14 @@ static void update_clip(uint32_t now)
     }
 }
 
+// Lock held. Moves the peak tick to match the pad state (new peak, hold, fall, leaving LIVE).
+static void update_peak(uint32_t now)
+{
+    if (pad_update_peak(&s_pad, now)) {
+        ui_set_peak(s_pad.peak);
+    }
+}
+
 // LVGL task, lock held.
 static void on_pad_tick(lv_timer_t *t)
 {
@@ -114,6 +122,7 @@ static void on_pad_tick(lv_timer_t *t)
     }
     update_waiting(now);
     update_clip(now);
+    update_peak(now);  // lets a held peak fall while no L lines arrive
 }
 
 // Link task. Takes the LVGL lock for anything that touches s_pad or the screen.
@@ -131,7 +140,6 @@ static void handle_message(const proto_event_t *ev)
     case PROTO_HELLO: {
         const int version = proto_negotiate(ev->value);
         pad_on_hello(&s_pad, version);
-        ui_set_marker(s_pad.marker);  // the new session sends its own G, if any
         char reply[96];
         if (proto_format_hello(reply, sizeof reply, version, fw_version(), BOARD_ID) > 0) {
             link_send(reply);
@@ -149,6 +157,7 @@ static void handle_message(const proto_event_t *ev)
         }
         update_waiting(now);  // any S line answers a pending request
         update_clip(now);     // leaving LIVE clears the clip warning
+        update_peak(now);     // ... and the peak tick
         break;
     }
     case PROTO_COLORS:
@@ -159,11 +168,6 @@ static void handle_message(const proto_event_t *ev)
     case PROTO_ROTATION:
         if (pad_set_rotation(&s_pad, ev->value)) {
             board_set_rotation(s_pad.rotation);
-        }
-        break;
-    case PROTO_MARKER:
-        if (pad_set_marker(&s_pad, ev->value)) {
-            ui_set_marker(s_pad.marker);
         }
         break;
     case PROTO_CLIP:
@@ -179,6 +183,7 @@ static void handle_message(const proto_event_t *ev)
         if (s_pad.state == PAD_LIVE) {
             pad_set_level(&s_pad, ev->value);
             ui_set_level(s_pad.level);
+            update_peak(now);
         }
         break;
     case PROTO_BRIGHTNESS:
