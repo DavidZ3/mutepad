@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)
 
-<!-- demo video: paste the github.com/user-attachments/assets/... URL on its own line here -->
+https://github.com/user-attachments/assets/67861957-b5a5-4bd2-adb0-89eb2f865ab2
 
 </div>
 
