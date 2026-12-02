@@ -21,7 +21,7 @@ the pad always shows the truth, even when Teams, Zoom or the taskbar changed it.
   <tr>
     <td align="center"><img src="docs/media/theme-colour-blind-live.jpg" width="220" alt="Pad showing LIVE in blue with the level ring"><br><sub><b>Live</b>, with the level ring<br>(Colour-blind safe theme)</sub></td>
     <td align="center"><img src="docs/media/theme-midnight-muted.jpg" width="220" alt="Pad showing MUTED in red on a dark background"><br><sub><b>Muted</b><br>(Midnight theme)</sub></td>
-    <td align="center"><img src="docs/media/theme-kawaii-miku.jpg" width="220" alt="Pixel-art Miku in a Santa hat dancing on the pad"><br><sub><b>Kawaii Miku</b>, dancing to your voice<br>(animated theme)</sub></td>
+    <td align="center"><img src="docs/media/theme-snow-miku.jpg" width="220" alt="Pixel-art Miku in a Santa hat dancing on the pad"><br><sub><b>Snow Miku</b>, dancing to your voice<br>(animated theme)</sub></td>
   </tr>
 </table>
 
@@ -34,7 +34,7 @@ the pad always shows the truth, even when Teams, Zoom or the taskbar changed it.
   away, NO MIC (with its name) if your mic is unplugged.
 - **Live level ring** while you're live, with a peak-hold tick.
 - **Clip warning** that learns where your mic really clips, at any Windows mic level.
-- **Five themes:** Classic, Colour-blind safe, High contrast, Midnight and Kawaii Miku, a pixel-art
+- **Five themes:** Classic, Colour-blind safe, High contrast, Midnight and Snow Miku, a pixel-art
   Miku who dances while you talk and goes "shh" while you're muted.
 - **Any orientation:** rotate the screen in 90° steps for mounting it sideways or upside down.
 - **Tap feedback:** a flash on every touch, and a spinner if the PC hasn't answered yet.
@@ -48,12 +48,10 @@ the pad always shows the truth, even when Teams, Zoom or the taskbar changed it.
 ## How it works
 
 ```mermaid
-flowchart LR
-    apps["Teams, Zoom,<br/>the taskbar..."] -- mute --> win["Windows mic<br/>(Core Audio)"]
-    win -- "state and level" --> tray["MutePad<br/>tray app"]
-    tray -- "USB serial" --> pad["The pad"]
-    pad -- tap --> tray
-    tray -- "mute / unmute" --> win
+flowchart TD
+    apps["Teams, Zoom, the taskbar..."] -- mute --> win["Windows mic (Core Audio)"]
+    win <-- "mute state and level / mute and unmute" --> tray["MutePad tray app"]
+    tray <-- "USB serial: state out, taps in" --> pad["The pad"]
 ```
 
 Windows is the only source of truth. The tray app follows the mic's mute state and level and
@@ -87,10 +85,10 @@ are covered in [docs/development.md](docs/development.md) and [docs/protocol.md]
 
 ## License
 
-The code is under the [MIT License](LICENSE). The Kawaii Miku artwork is not: see Credits.
+The code is under the [MIT License](LICENSE). The Snow Miku artwork is not: see Credits.
 
 ## Credits
 
-Hatsune Miku is a character of Crypton Future Media, INC. The Kawaii Miku scene is original,
-non-commercial fan art drawn for this project under the
-[Piapro Character License](https://piapro.net/intl/en_for_creators.html).
+Hatsune Miku and Snow Miku are characters of Crypton Future Media, INC. The Snow Miku theme's
+artwork is original, non-commercial fan art drawn for this project (not an official Snow Miku
+design) under the [Piapro Character License](https://piapro.net/intl/en_for_creators.html).

@@ -1,6 +1,6 @@
 // Animated scenes for the LIVE and MUTED screens. Pure C, no ESP-IDF dependencies.
 //
-// Scene 1 is a kawaii pixel-art Christmas Miku: she dances to the mic level while LIVE and
+// Scene 1 is Snow Miku, a pixel-art Christmas Miku: she dances to the mic level while LIVE and
 // goes "shh" while MUTED, with snow falling. scene_step() renders one frame into an 80x80
 // grid of palette indices; the firmware scales it 3x to fill the 240 px panel and draws the
 // level ring on top.

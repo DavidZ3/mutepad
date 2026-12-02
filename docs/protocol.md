@@ -248,7 +248,7 @@ version as before. `A` is sent only to v4 pads.
 
 | Line | Example | Meaning |
 |---|---|---|
-| `A<scene>` | `A1` | Animated scene for the LIVE and MUTED screens: `0` none, `1` Kawaii Miku. One digit. |
+| `A<scene>` | `A1` | Animated scene for the LIVE and MUTED screens: `0` none, `1` Snow Miku. One digit. |
 
 **`A`: scene.** A scene replaces the mic icon and the state word on the LIVE and MUTED screens;
 the mic name, level ring, peak tick, clip warning, spinner and touch flash still draw on top of
@@ -258,7 +258,7 @@ theme. An unknown scene number means none. Every handshake turns the scene off u
 sends `A` again, so a host that doesn't know about scenes never inherits one. Like the colours,
 the scene is a theme setting on the host; older pads just get the theme's colours.
 
-**Scene 1, Kawaii Miku.** A pixel-art Miku in a Santa hat and scarf, with snow falling. In LIVE
+**Scene 1, Snow Miku.** A pixel-art Miku in a Santa hat and scarf, with snow falling. In LIVE
 she dances, faster and bigger as the `L` level rises, and sings when it's loud; in MUTED she
 closes her eyes and holds a finger to her lips. It is drawn on an 80 x 80 grid, scaled 3x, at
 12.5 frames a second.

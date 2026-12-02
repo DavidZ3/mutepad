@@ -33,11 +33,11 @@ public class PadSessionV4Tests
     public void After_handshake_sends_B_then_C_then_A_then_O_then_N_then_S()
     {
         _mic.IsMuted = false;
-        _options = _options with { Theme = PadTheme.KawaiiMiku, Rotation = 1 };
+        _options = _options with { Theme = PadTheme.SnowMiku, Rotation = 1 };
         var (board, session) = Connect(4);
         session.Pump(100);
         var expected = new List<string> { "BL50", "BM50", "BN50" };
-        expected.AddRange(PadTheme.KawaiiMiku.ToLines());
+        expected.AddRange(PadTheme.SnowMiku.ToLines());
         expected.AddRange(new[] { "A1", "O1", "NMic", "S0" });
         Assert.Equal(expected, board.Written.Where(w => !w.StartsWith('L')).ToList());
     }
@@ -57,10 +57,10 @@ public class PadSessionV4Tests
         session.Pump(100);
         board.Written.Clear();
 
-        _options = _options with { Theme = PadTheme.KawaiiMiku };
+        _options = _options with { Theme = PadTheme.SnowMiku };
         session.Pump(100);
         Assert.Equal(new[] { "A1" }, Lines(board, 'A'));
-        Assert.Equal(PadTheme.KawaiiMiku.ToLines(), Lines(board, 'C'));
+        Assert.Equal(PadTheme.SnowMiku.ToLines(), Lines(board, 'C'));
 
         board.Written.Clear();
         _options = _options with { Rotation = 2 };
@@ -75,19 +75,19 @@ public class PadSessionV4Tests
     [Fact]
     public void V3_pad_gets_the_colours_but_no_scene()
     {
-        _options = _options with { Theme = PadTheme.KawaiiMiku };
+        _options = _options with { Theme = PadTheme.SnowMiku };
         var (board, session) = Connect(3);
         session.Pump(100);
-        Assert.Equal(PadTheme.KawaiiMiku.ToLines(), Lines(board, 'C'));
+        Assert.Equal(PadTheme.SnowMiku.ToLines(), Lines(board, 'C'));
         Assert.Empty(Lines(board, 'A'));
     }
 
     [Fact]
-    public void Kawaii_Miku_is_the_only_built_in_scene()
+    public void Snow_Miku_is_the_only_built_in_scene()
     {
-        Assert.Equal(PadTheme.MikuScene, PadTheme.KawaiiMiku.Scene);
-        Assert.All(PadTheme.BuiltIn.Where(t => t != PadTheme.KawaiiMiku), t => Assert.Equal(PadTheme.NoScene, t.Scene));
-        Assert.Same(PadTheme.KawaiiMiku, PadTheme.ByName("kawaii miku"));
+        Assert.Equal(PadTheme.MikuScene, PadTheme.SnowMiku.Scene);
+        Assert.All(PadTheme.BuiltIn.Where(t => t != PadTheme.SnowMiku), t => Assert.Equal(PadTheme.NoScene, t.Scene));
+        Assert.Same(PadTheme.SnowMiku, PadTheme.ByName("snow miku"));
     }
 
     [Theory]

@@ -12,7 +12,7 @@ public sealed record PadTheme(string Name, ScreenColors Live, ScreenColors Muted
     /// <summary>No animation: the mic icon and words.</summary>
     public const int NoScene = 0;
 
-    /// <summary>Kawaii pixel-art Christmas Miku (pad firmware scene 1).</summary>
+    /// <summary>Snow Miku: pixel-art Christmas Miku (pad firmware scene 1).</summary>
     public const int MikuScene = 1;
 
     /// <summary>
@@ -54,11 +54,11 @@ public sealed record PadTheme(string Name, ScreenColors Live, ScreenColors Muted
         NoMic: new(0x0C1018, 0x8090A8));
 
     /// <summary>
-    /// Kawaii pixel-art Miku in a Santa hat: she dances to your voice while LIVE and goes "shh"
+    /// Pixel-art Miku in a Santa hat: she dances to your voice while LIVE and goes "shh"
     /// while MUTED, with snow falling. Pads before 3.1 show the colours with the mic icon.
     /// </summary>
-    public static PadTheme KawaiiMiku { get; } = new(
-        "Kawaii Miku",
+    public static PadTheme SnowMiku { get; } = new(
+        "Snow Miku",
         Live: new(0x2B2F6B, 0xF0FAFF),
         Muted: new(0x5B2A4E, 0xF0FAFF),
         NoHost: new(0xBFE6F5, 0x0E3A5A),
@@ -67,11 +67,19 @@ public sealed record PadTheme(string Name, ScreenColors Live, ScreenColors Muted
         Scene = MikuScene,
     };
 
-    public static IReadOnlyList<PadTheme> BuiltIn { get; } = new[] { Classic, ColorBlindSafe, HighContrast, Midnight, KawaiiMiku };
+    public static IReadOnlyList<PadTheme> BuiltIn { get; } = new[] { Classic, ColorBlindSafe, HighContrast, Midnight, SnowMiku };
 
     /// <summary>A built-in theme by name (case-insensitive), or Classic.</summary>
-    public static PadTheme ByName(string? name) =>
-        BuiltIn.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)) ?? Classic;
+    public static PadTheme ByName(string? name)
+    {
+        if (string.Equals(name, KawaiiMikuName, StringComparison.OrdinalIgnoreCase))
+        {
+            return SnowMiku;  // 3.1.0 saved it under this name
+        }
+        return BuiltIn.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)) ?? Classic;
+    }
+
+    private const string KawaiiMikuName = "Kawaii Miku";
 
     /// <summary>The four C lines, in protocol order L, M, N, X.</summary>
     public IEnumerable<string> ToLines()
