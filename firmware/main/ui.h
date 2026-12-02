@@ -22,8 +22,15 @@ void ui_set_name(const char *name);
 // Input level ring around the edge, 0..100. Only visible in LIVE.
 void ui_set_level(int level);
 
+// Peak-hold tick on the level ring at 0..100 (the ring's scale). 0 hides it. Only visible
+// in LIVE; turns the clip colour with the clip warning.
+void ui_set_peak(int peak);
+
 // Spinner ring while a request is unanswered for too long (tap feedback).
 void ui_set_waiting(bool waiting);
 
 // Brief flash around the edge when a touch is accepted (tap feedback).
 void ui_pulse(void);
+
+// Clip warning: "CLIP" label and a yellow level ring. Only visible in LIVE.
+void ui_set_clip(bool on);

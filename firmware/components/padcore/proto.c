@@ -40,11 +40,49 @@ static bool is_printable(const char *s)
     return true;
 }
 
+// Exactly 6 hex digits (either case) -> 0xRRGGBB.
+static bool parse_rgb(const char *s, uint32_t *out)
+{
+    uint32_t v = 0;
+    for (int i = 0; i < 6; i++) {
+        const char c = s[i];
+        uint32_t d;
+        if (c >= '0' && c <= '9') {
+            d = (uint32_t)(c - '0');
+        } else if (c >= 'a' && c <= 'f') {
+            d = (uint32_t)(c - 'a' + 10);
+        } else if (c >= 'A' && c <= 'F') {
+            d = (uint32_t)(c - 'A' + 10);
+        } else {
+            return false;  // also catches an early '\0'
+        }
+        v = (v << 4) | d;
+    }
+    *out = v;
+    return true;
+}
+
 static proto_msg_t classify(const char *line, proto_event_t *ev)
 {
     ev->value = 0;
     ev->which = 0;
     ev->text = NULL;
+    ev->bg = 0;
+    ev->fg = 0;
+
+    if (strcmp(line, "K") == 0) {
+        return PROTO_CLIP;
+    }
+    if (line[0] == 'O' && line[1] >= '0' && line[1] <= '3' && line[2] == '\0') {
+        ev->value = line[1] - '0';
+        return PROTO_ROTATION;
+    }
+    if (line[0] == 'C' && strlen(line) == 14 &&
+        (line[1] == 'L' || line[1] == 'M' || line[1] == 'N' || line[1] == 'X') &&
+        parse_rgb(line + 2, &ev->bg) && parse_rgb(line + 8, &ev->fg)) {
+        ev->which = line[1];
+        return PROTO_COLORS;
+    }
 
     if (strcmp(line, "S1") == 0) {
         return PROTO_MUTED;

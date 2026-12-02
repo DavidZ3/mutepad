@@ -11,7 +11,7 @@ Two rules hold in every version:
 2. **Unknown lines are ignored** by both sides. This is what lets a newer side add messages
    without breaking an older one.
 
-Version 1 shipped in MutePad 1.0. Version 2 shipped in MutePad 2.0.
+Version 1 shipped in MutePad 1.0, version 2 in MutePad 2.0 and version 3 in MutePad 3.0.
 
 ---
 
@@ -132,8 +132,10 @@ around the disc in LIVE. `L` lines do **not** count as a heartbeat.
 
 **`B`: brightness.** Settings live on the host and are sent after every v2 handshake and when the
 user changes them, so the pad stores nothing in flash. A pad that has never received `B` uses
-its built-in defaults (LIVE 12 %, MUTED 80 %, NO HOST 30 %). The NO HOST value takes effect when
-the host goes away, using the last value received. NO MIC uses the NO HOST brightness.
+its built-in defaults (LIVE 12 %, MUTED 80 %, NO HOST 30 %; 50 % for all three from pad firmware
+3.0). The NO HOST value takes effect when the host goes away, using the last value received. NO
+MIC uses the NO HOST brightness. From 3.0 the host has a single brightness setting, in 10 % steps,
+and sends the same value for all three.
 
 ### Pad → host (v2)
 
@@ -179,7 +181,57 @@ and resets the pad. After that it runs a fresh handshake to confirm the new `fw`
 - New host → pad lines are sent only to pads whose handshake reported a high enough version.
 - New pad → host lines are sent only after a handshake at a high enough version.
 - Existing lines never change meaning; replace them with new ones instead.
-- `C` is reserved for colour settings.
+
+---
+
+## Version 3 (MutePad 3.0)
+
+Version 3 adds colour themes, screen rotation and a clip indicator. Everything in versions 1
+and 2 still works unchanged, and the compatibility rules are the same as for version 2: the host
+sends `HELLO 3`, a v3 pad replies `MUTEPAD v3 fw=... board=...`, a v2 pad replies
+`MUTEPAD v2 ...` (the lower of the two versions), and a v1 pad ignores it (the host then falls
+back as in version 2). New lines are sent only to v3 pads.
+
+**After a v3 handshake** the host sends, in this order: `B` lines, `C` lines, `O`, `N`, `S`. Then
+it streams `L` (and `K` when clipping) and keeps the 1 s `S` heartbeat.
+
+### Host → pad (v3)
+
+| Line | Example | Meaning |
+|---|---|---|
+| `C<state><bg><fg>` | `CL1E7B34FFFFFF` | Colours for one screen: `L` live, `M` muted, `N` no host, `X` no mic. `bg` and `fg` are 6 hex digits (RRGGBB, upper or lower case). |
+| `O<rot>` | `O1` | Screen rotation in quarter turns clockwise, `0` to `3`. |
+| `K` | `K` | The mic clipped (peak at or above -0.1 dBFS) just now. |
+
+**`C`: colours.** A theme is just four `C` lines; the theme names live on the host. The pad
+keeps colours in RAM, like brightness, and uses its built-in colours until it receives a `C`
+line for that screen. The NO HOST colours take effect when the host goes away, using the last
+values received. `fg` colours the icon, the words, the level ring and the flashes.
+
+**`O`: rotation.** The whole screen rotates, and touch is remapped so taps still land where they
+look. Because the screen is round, rotation only changes which way is up (useful when the pad is
+mounted on its side or upside down). The host sends `O` after the handshake and when the user
+changes it.
+
+**`K`: clip.** The host sends `K` when the mic's input is clipping, at most once every 250 ms
+while it continues. The pad shows a clip warning for 1.5 s after the last `K`, in LIVE only. `K`
+is not a heartbeat.
+
+How the host decides (host-side only; the pad just shows what it's told):
+
+- The peak meter reads after any software mic level (the Windows slider, for mics without a
+  hardware volume control), so the input's loudest reading is its clipping point times that
+  gain, and the meter itself stops at 1.
+- Many USB codecs clip in their analog stage below digital full scale (one tested at about
+  -3 dBFS). The host learns that point per mic: clipped readings repeat the same top value,
+  while speech peaks scatter, so a top pre-gain reading (at least -12 dBFS) hit three times
+  within 0.03 dB becomes the clipping point. Until then it is taken as full scale.
+- `K` is sent when a reading is within 0.1 dB of that top. Below -40 dB of software gain the
+  host doesn't send `K`.
+
+**Peak hold** needs no protocol: the 3.0 pad works it out from the `L` values, so it also works
+with a 2.0 host. The highest recent level shows as a tick on the ring for 1 s, then falls at 60
+level units a second, never below the current level.
 
 ---
 

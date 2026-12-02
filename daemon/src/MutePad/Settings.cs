@@ -13,15 +13,21 @@ internal sealed class Settings
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public PressMode PressMode { get; set; } = PadOptions.Default.Mode;
 
-    public int BrightnessLive { get; set; } = PadOptions.Default.BrightnessLive;
-    public int BrightnessMuted { get; set; } = PadOptions.Default.BrightnessMuted;
-    public int BrightnessNoHost { get; set; } = PadOptions.Default.BrightnessNoHost;
+    /// <summary>Pad backlight for every screen, 10..100 % in 10 % steps. (2.0's per-screen
+    /// BrightnessLive/Muted/NoHost keys are ignored; the pad starts at the default.)</summary>
+    public int Brightness { get; set; } = PadOptions.Default.Brightness;
+
+    /// <summary>Name of a built-in pad theme (v3 pads); unknown names fall back to Classic.</summary>
+    public string Theme { get; set; } = PadTheme.Classic.Name;
+
+    /// <summary>Pad screen rotation in quarter turns clockwise (v3 pads).</summary>
+    public int Rotation { get; set; }
 
     public PadOptions ToPadOptions() => new(
         PressMode,
-        Math.Clamp(BrightnessLive, 0, 100),
-        Math.Clamp(BrightnessMuted, 0, 100),
-        Math.Clamp(BrightnessNoHost, 0, 100));
+        PadOptions.BrightnessStep(Brightness),
+        PadTheme.ByName(Theme),
+        ((Rotation % 4) + 4) % 4);
 
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MutePad", "settings.json");

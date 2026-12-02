@@ -57,6 +57,13 @@ public interface IMicrophone
     float? PeakLevel { get; }
 
     /// <summary>
+    /// Linear gain applied between the input's converter and <see cref="PeakLevel"/>: the mic
+    /// level slider when Windows applies it in software, 1 when the device scales in hardware.
+    /// A full-scale (clipping) input reads as this value on the peak meter.
+    /// </summary>
+    float PeakGain => 1f;
+
+    /// <summary>
     /// Raised (on any thread) when the mute state or the device may have changed. Listeners
     /// should only signal; the state is read back on the runner thread.
     /// </summary>

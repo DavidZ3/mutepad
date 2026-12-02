@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PROTO_VERSION   2   // highest protocol version this firmware speaks
+#define PROTO_VERSION   3   // highest protocol version this firmware speaks
 #define PROTO_MAX_LINE  79  // longest accepted line, without the terminator
 #define PROTO_MAX_NAME  64  // longest mic name in an N line
 
@@ -24,6 +24,9 @@ typedef enum {
     PROTO_NAME,       // "N<text>": text = name (may be empty), valid until the next feed
     PROTO_LEVEL,      // "L<0-100>": value = level
     PROTO_BRIGHTNESS, // "B<L|M|N><0-100>": which = 'L'/'M'/'N', value = percent
+    PROTO_COLORS,     // v3 "C<L|M|N|X><RRGGBB><RRGGBB>": which, bg, fg
+    PROTO_ROTATION,   // v3 "O<0-3>": value = quarter turns clockwise
+    PROTO_CLIP,       // v3 "K"
     PROTO_UNKNOWN,    // any other line, including one that overflowed the buffer
 } proto_msg_t;
 
@@ -32,6 +35,8 @@ typedef struct {
     int value;
     char which;
     const char *text;
+    uint32_t bg;  // PROTO_COLORS
+    uint32_t fg;
 } proto_event_t;
 
 typedef struct {
@@ -50,7 +55,7 @@ proto_msg_t proto_feed(proto_parser_t *p, char c, proto_event_t *ev);
 int proto_negotiate(int requested);
 
 // Handshake reply for a negotiated version, newline-terminated, into buf.
-// v1: exactly "MUTEPAD v1\n". v2: "MUTEPAD v2 fw=<fw> board=<board>\n".
+// v1: exactly "MUTEPAD v1\n". v2+: "MUTEPAD v<n> fw=<fw> board=<board>\n".
 // Returns the length written, or 0 if it does not fit.
 size_t proto_format_hello(char *buf, size_t size, int version, const char *fw, const char *board);
 

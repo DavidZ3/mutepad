@@ -28,7 +28,7 @@ public class PadSessionV2Tests
     {
         long start = _clock.NowMs;
         Assert.True(_session.Handshake());
-        Assert.Equal(new[] { Protocol.HelloV2 }, _board.Written);
+        Assert.Equal(new[] { Protocol.HelloVersioned }, _board.Written);
         Assert.Equal(new PadInfo(2, "2.0.0", "ws-s3-lcd-1.28"), _session.Info);
         Assert.True(_clock.NowMs - start < Protocol.HandshakeV2TimeoutMs);
     }
@@ -40,7 +40,7 @@ public class PadSessionV2Tests
         Connect();
         _session.Pump(100);
         Assert.Equal(
-            new[] { "BL12", "BM80", "BN30", "NMicrophone (2- USB Audio CODEC )", "S1" },
+            new[] { "BL50", "BM50", "BN50", "NMicrophone (2- USB Audio CODEC )", "S1" },
             _board.Written);
     }
 
@@ -116,16 +116,29 @@ public class PadSessionV2Tests
         Assert.All(n, c => Assert.InRange(c, ' ', '~'));
     }
 
+    [Theory]
+    [InlineData(50, 50)]
+    [InlineData(12, 10)]
+    [InlineData(15, 20)]  // halves round to even: 1.5 -> 2
+    [InlineData(84, 80)]
+    [InlineData(0, 10)]   // never fully dark
+    [InlineData(-5, 10)]
+    [InlineData(250, 100)]
+    public void Brightness_snaps_to_10_percent_steps(int setting, int sent)
+    {
+        Assert.Equal(sent, PadOptions.BrightnessStep(setting));
+    }
+
     [Fact]
     public void Changed_options_resend_brightness()
     {
         Connect();
         _session.Pump(100);
-        _options = _options with { BrightnessLive = 5 };
+        _options = _options with { Brightness = 70 };
         _session.Pump(100);
         _session.Pump(100);
-        Assert.Equal(2, _board.Written.Count(w => w == "BM80"));  // sent as a full set, twice in total
-        Assert.Contains("BL5", _board.Written);
+        Assert.Equal(new[] { "BL50", "BM50", "BN50", "BL70", "BM70", "BN70" },
+            _board.Written.Where(w => w.StartsWith('B')));  // the same value for every screen, sent once
     }
 
     [Fact]
@@ -223,7 +236,7 @@ public class PadSessionV2Tests
         _session.Pump(100);
         Connect();
         _session.Pump(100);
-        Assert.Equal(new[] { "BL12", "BM80", "BN30", "NMicrophone (2- USB Audio CODEC )", "S0", "L0" }, _board.Written);
+        Assert.Equal(new[] { "BL50", "BM50", "BN50", "NMicrophone (2- USB Audio CODEC )", "S0", "L0" }, _board.Written);
     }
 }
 
@@ -301,7 +314,7 @@ public class HandshakeEdgeTests
     {
         var board = new RebootingBoard(_clock, duringV2Phase: true) { RebootsLeft = 99 };
         Assert.False(new PadSession(board, _mic, _clock).Handshake());
-        Assert.Equal(3, board.Written.Count(w => w == Protocol.HelloV2));
+        Assert.Equal(3, board.Written.Count(w => w == Protocol.HelloVersioned));
     }
 
     [Fact]
@@ -311,7 +324,7 @@ public class HandshakeEdgeTests
         long start = _clock.NowMs;
         Assert.False(new PadSession(board, _mic, _clock).Handshake());
         Assert.True(_clock.NowMs - start >= Protocol.HandshakeV2TimeoutMs + Protocol.HandshakeTimeoutMs);
-        Assert.Equal(new[] { Protocol.HelloV2, Protocol.HelloV1 }, board.Written);
+        Assert.Equal(new[] { Protocol.HelloVersioned, Protocol.HelloV1 }, board.Written);
     }
 
     [Theory]
@@ -364,7 +377,7 @@ public class HandshakeEdgeTests
         {
             Written.Add(line);
             bool rebootNow = RebootsLeft > 0
-                && (_duringV2Phase ? line == Protocol.HelloV2 : line == Protocol.HelloV1);
+                && (_duringV2Phase ? line == Protocol.HelloVersioned : line == Protocol.HelloV1);
             if (rebootNow)
             {
                 RebootsLeft--;
@@ -376,9 +389,9 @@ public class HandshakeEdgeTests
                 }
                 return;
             }
-            if (line == Protocol.HelloV2 && !(_duringV2Phase == false && RebootsLeft > 0))
+            if (line == Protocol.HelloVersioned && !(_duringV2Phase == false && RebootsLeft > 0))
             {
-                if (_duringV2Phase || Written.Count(w => w == Protocol.HelloV2) > 1)
+                if (_duringV2Phase || Written.Count(w => w == Protocol.HelloVersioned) > 1)
                 {
                     _incoming.Enqueue("MUTEPAD v2 fw=2.0.0 board=ws-s3-lcd-1.28");
                 }

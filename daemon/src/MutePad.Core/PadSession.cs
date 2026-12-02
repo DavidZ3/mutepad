@@ -46,8 +46,9 @@ public sealed class PadSession
     };
 
     /// <summary>
-    /// Try a v2 handshake first, then fall back to v1. Lines that aren't the expected reply
-    /// (boot banner, stray output) are ignored.
+    /// Ask for our highest version first ("HELLO 3": a v2 or v3 pad answers with the lower of
+    /// the two), then fall back to v1. Lines that aren't the expected reply (boot banner, stray
+    /// output) are ignored.
     /// </summary>
     public bool Handshake()
     {
@@ -59,21 +60,21 @@ public sealed class PadSession
         StopLevel();
 
         // A pad that reboots mid-handshake (reset pressed twice, a bouncing button) would miss
-        // HELLO 2, answer the v1 fallback, and the session would be stuck on v1. Its boot
-        // announcement tells us that happened, so start over; only v2 pads announce, so the
-        // retry will get a v2 reply.
+        // the versioned HELLO, answer the v1 fallback, and the session would be stuck on v1. Its
+        // boot announcement tells us that happened, so start over; only v2+ pads announce, so
+        // the retry will get a versioned reply.
         for (int attempt = 0; attempt < MaxHandshakeAttempts; attempt++)
         {
-            _transport.WriteLine(Protocol.HelloV2);
-            Reply reply = AwaitReply(Protocol.HandshakeV2TimeoutMs, acceptVersion: v => v >= 2);
+            _transport.WriteLine(Protocol.HelloVersioned);
+            Reply reply = AwaitReply(Protocol.HandshakeV2TimeoutMs, acceptVersion: v => v >= 2 && v <= Protocol.Version);
             if (reply.Rebooted)
             {
                 continue;
             }
             if (reply.Info is null)
             {
-                // A v1 pad ignores "HELLO 2". In this phase accept only a v1 reply, so a late
-                // v2 reply can't leave the pad (now in v1 mode) and the host disagreeing.
+                // A v1 pad ignores the versioned HELLO. In this phase accept only a v1 reply, so a late
+                // versioned reply can't leave the pad (now in v1 mode) and the host disagreeing.
                 _transport.WriteLine(Protocol.HelloV1);
                 reply = AwaitReply(Protocol.HandshakeTimeoutMs, acceptVersion: v => v == 1);
                 if (reply.Rebooted)
@@ -156,11 +157,20 @@ public sealed class PadSession
         {
             return;
         }
-        int level = _meter.Sample(_mic.PeakLevel ?? 0f);
+        float peak = _mic.PeakLevel ?? 0f;
+        int level = _meter.Sample(peak);
         if (level != _lastLevel)
         {
             _transport.WriteLine(Protocol.Level(level));
             _lastLevel = level;
+        }
+        float gain = _mic.PeakGain;
+        float top = TopPeak(peak, gain);
+        // v3: flag clipping at the input, rate-limited while it continues
+        if (IsV3 && IsClipping(peak, gain, top) && (_lastClipMs is null || now - _lastClipMs >= Protocol.ClipIntervalMs))
+        {
+            _transport.WriteLine(Protocol.Clip);
+            _lastClipMs = now;
         }
         _nextLevelMs = now + Protocol.LevelIntervalMs;
     }
@@ -170,7 +180,38 @@ public sealed class PadSession
         _meter.Reset();
         _lastLevel = -1;  // so returning to LIVE sends the current level at once
         _nextLevelMs = 0;
+        _lastClipMs = null;
     }
+
+    private long? _lastClipMs;
+    private readonly InputCeiling _inputCeiling = new();
+    private string? _ceilingDevice;  // the mic _inputCeiling was learned on
+
+    // The highest meter reading the input can produce: its clipping point (learned, see
+    // InputCeiling) times any software mic level, which Windows applies before the meter.
+    // The meter itself stops at 1. Feeds the learning with this reading first, so the
+    // reading that confirms a ceiling already counts as clipping.
+    private float TopPeak(float peak, float gain)
+    {
+        string? device = _mic.DeviceName;
+        if (device != _ceilingDevice)
+        {
+            _inputCeiling.Reset();  // another mic clips somewhere else
+            _ceilingDevice = device;
+        }
+        if (gain >= Protocol.ClipMinGain && peak < Protocol.MeterClamp)
+        {
+            _inputCeiling.Observe(peak / gain);
+        }
+        return Math.Clamp(_inputCeiling.Value * gain, 0f, 1f);
+    }
+
+    // Clipping = the peak within -0.1 dB of the top. Below the gain floor the signal is too
+    // attenuated to tell clipping from loud speech, so don't flag it.
+    private static bool IsClipping(float peak, float gain, float top) =>
+        peak > 0f && gain >= Protocol.ClipMinGain && peak >= Protocol.ClipPeak * top;
+
+    private bool IsV3 => Info is { Version: >= 3 };
 
     private void HandleLine(string line)
     {
@@ -224,9 +265,26 @@ public sealed class PadSession
             PadOptions options = _options();
             if (options != _lastOptions)
             {
-                _transport.WriteLine(Protocol.Brightness('L', options.BrightnessLive));
-                _transport.WriteLine(Protocol.Brightness('M', options.BrightnessMuted));
-                _transport.WriteLine(Protocol.Brightness('N', options.BrightnessNoHost));
+                PadOptions? before = _lastOptions;
+                bool first = before is null;
+                if (first || options.Brightness != before!.Brightness)
+                {
+                    // one brightness for every screen; the protocol keeps a line per screen
+                    _transport.WriteLine(Protocol.Brightness('L', options.Brightness));
+                    _transport.WriteLine(Protocol.Brightness('M', options.Brightness));
+                    _transport.WriteLine(Protocol.Brightness('N', options.Brightness));
+                }
+                if (IsV3 && (first || options.EffectiveTheme != before!.EffectiveTheme))
+                {
+                    foreach (string line in options.EffectiveTheme.ToLines())
+                    {
+                        _transport.WriteLine(line);
+                    }
+                }
+                if (IsV3 && (first || options.Rotation != before!.Rotation))
+                {
+                    _transport.WriteLine(Protocol.Rotation(options.Rotation));
+                }
                 _lastOptions = options;
             }
             string nameLine = Protocol.Name(_mic.DeviceName);

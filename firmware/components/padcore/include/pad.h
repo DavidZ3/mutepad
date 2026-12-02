@@ -16,15 +16,33 @@
 #define PAD_TAP_DEBOUNCE_MS 300u   // ignore presses this soon after an accepted one
 #define PAD_WAIT_SHOW_MS    500u   // unanswered request this old -> show "waiting"
 
-#define PAD_DEFAULT_BL_LIVE    12
-#define PAD_DEFAULT_BL_MUTED   80
-#define PAD_DEFAULT_BL_NO_HOST 30  // also used for NO_MIC
+#define PAD_CLIP_HOLD_MS    1500u  // clip warning stays up this long after the last K
+#define PAD_PEAK_HOLD_MS    1000u  // peak tick stays put this long after a new peak
+#define PAD_PEAK_FALL_PER_S 60u    // then falls this many level units per second
+
+// One brightness for every screen until the host sends B lines (the 3.0 tray app sends
+// one value for all three too; the protocol still allows a value per screen).
+#define PAD_DEFAULT_BRIGHTNESS 50
+#define PAD_DEFAULT_BL_LIVE    PAD_DEFAULT_BRIGHTNESS
+#define PAD_DEFAULT_BL_MUTED   PAD_DEFAULT_BRIGHTNESS
+#define PAD_DEFAULT_BL_NO_HOST PAD_DEFAULT_BRIGHTNESS  // also used for NO_MIC
+
+// Built-in colours ("Classic" theme), 0xRRGGBB, until the host sends C lines (v3).
+#define PAD_DEFAULT_BG_NO_HOST 0xE69500u
+#define PAD_DEFAULT_FG_NO_HOST 0x000000u
+#define PAD_DEFAULT_BG_LIVE    0x1E7B34u
+#define PAD_DEFAULT_FG_LIVE    0xFFFFFFu
+#define PAD_DEFAULT_BG_MUTED   0xD0021Bu
+#define PAD_DEFAULT_FG_MUTED   0xFFFFFFu
+#define PAD_DEFAULT_BG_NO_MIC  0x3D4A66u
+#define PAD_DEFAULT_FG_NO_MIC  0xC8D0E0u
 
 typedef enum {
     PAD_NO_HOST = 0,
     PAD_LIVE,
     PAD_MUTED,
     PAD_NO_MIC,
+    PAD_STATE_COUNT,
 } pad_state_t;
 
 typedef enum {
@@ -53,6 +71,13 @@ typedef struct {
     int level;                 // 0..100, last L line
     uint8_t brightness[3];     // [0] live, [1] muted, [2] no host / no mic
     char name[PROTO_MAX_NAME + 1];
+    uint32_t bg[PAD_STATE_COUNT];  // per-screen colours, indexed by pad_state_t
+    uint32_t fg[PAD_STATE_COUNT];
+    int rotation;              // quarter turns clockwise, 0..3
+    int peak;                  // 0..100, peak-hold tick on the level ring; 0 = none
+    uint32_t peak_fall_from_ms;  // the peak starts falling at this time
+    bool clip_seen;
+    uint32_t clip_until_ms;
 } pad_t;
 
 // Starts in PAD_NO_HOST, protocol 1, default brightness, no name.
@@ -91,3 +116,23 @@ bool pad_set_brightness(pad_t *pad, char which, int percent);
 
 // Backlight percent for the current state.
 uint8_t pad_backlight(const pad_t *pad);
+
+// C line (v3): which is 'L', 'M', 'N' (no host) or 'X' (no mic); colours are 0xRRGGBB.
+// Returns true if the colours of the current screen changed (so the caller should redraw).
+bool pad_set_colors(pad_t *pad, char which, uint32_t bg, uint32_t fg);
+
+// O line (v3): quarter turns clockwise, 0..3. Returns true if it changed.
+bool pad_set_rotation(pad_t *pad, int rotation);
+
+// Peak hold for the level ring, worked out on the pad from the L values (any v2+ host).
+// A level above the peak becomes the new peak and holds for PAD_PEAK_HOLD_MS, then the
+// peak falls at PAD_PEAK_FALL_PER_S, never below the level. Outside LIVE it is 0. Call
+// after each L line and on the UI tick; returns true if the peak changed (redraw).
+bool pad_update_peak(pad_t *pad, uint32_t now_ms);
+
+// K line (v3): the mic clipped. Only counts in LIVE. Returns true if the clip warning
+// was off and is now showing (so the caller should show it).
+bool pad_on_clip(pad_t *pad, uint32_t now_ms);
+
+// True while the clip warning should show: LIVE and within PAD_CLIP_HOLD_MS of the last K.
+bool pad_clip_active(const pad_t *pad, uint32_t now_ms);

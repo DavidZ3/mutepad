@@ -119,6 +119,27 @@ internal sealed class CoreAudioMicrophone : IMicrophone, IMMNotificationClient, 
         }
     }
 
+    public float PeakGain
+    {
+        get
+        {
+            try
+            {
+                AudioEndpointVolume? volume = Device?.AudioEndpointVolume;
+                if (volume is null || volume.HardwareSupport.HasFlag(EEndpointHardwareSupport.Volume))
+                {
+                    return 1f;  // scaled before the converter: full scale is still 1
+                }
+                return (float)Math.Pow(10, volume.MasterVolumeLevel / 20.0);  // dB to linear
+            }
+            catch (COMException)
+            {
+                _stale = true;
+                return 1f;
+            }
+        }
+    }
+
     public void SetMuted(bool muted)
     {
         try

@@ -14,3 +14,7 @@ lv_disp_t *board_init(void);
 
 // Backlight brightness, 0..100 %.
 void board_set_backlight(uint8_t percent);
+
+// Rotate the display by quarter turns clockwise (0..3). LVGL remaps touch to match.
+// Call with the LVGL port lock held.
+void board_set_rotation(int quarter_turns);

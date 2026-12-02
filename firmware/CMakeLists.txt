@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.16)
 if(DEFINED ENV{MUTEPAD_VERSION})
     set(PROJECT_VER "$ENV{MUTEPAD_VERSION}")
 else()
-    set(PROJECT_VER "2.0.0-dev")
+    set(PROJECT_VER "3.0.0-dev")
 endif()
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
