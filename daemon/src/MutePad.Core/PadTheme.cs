@@ -41,7 +41,18 @@ public sealed record PadTheme(string Name, ScreenColors Live, ScreenColors Muted
         NoHost: new(0x1C1606, 0xE0B040),
         NoMic: new(0x0C1018, 0x8090A8));
 
-    public static IReadOnlyList<PadTheme> BuiltIn { get; } = new[] { Classic, ColorBlindSafe, HighContrast, Midnight };
+    /// <summary>
+    /// Icy blue and snow white with a pink muted screen. LIVE stays a mid blue so the yellow
+    /// clip warning still reads on it.
+    /// </summary>
+    public static PadTheme SnowMiku { get; } = new(
+        "Snow Miku",
+        Live: new(0x1A6FA0, 0xF0FAFF),
+        Muted: new(0xE0457B, 0xFFFFFF),
+        NoHost: new(0xBFE6F5, 0x0E3A5A),
+        NoMic: new(0x1E2A40, 0xA8D8EA));
+
+    public static IReadOnlyList<PadTheme> BuiltIn { get; } = new[] { Classic, ColorBlindSafe, HighContrast, Midnight, SnowMiku };
 
     /// <summary>A built-in theme by name (case-insensitive), or Classic.</summary>
     public static PadTheme ByName(string? name) =>

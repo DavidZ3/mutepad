@@ -265,6 +265,7 @@ public class PadThemeTests
     {
         Assert.Equal(PadTheme.BuiltIn.Count, PadTheme.BuiltIn.Select(t => t.Name).Distinct().Count());
         Assert.Same(PadTheme.Midnight, PadTheme.ByName("midnight"));
+        Assert.Same(PadTheme.SnowMiku, PadTheme.ByName("snow miku"));
         Assert.Same(PadTheme.Classic, PadTheme.ByName("no such theme"));
         Assert.Same(PadTheme.Classic, PadTheme.ByName(null));
     }
