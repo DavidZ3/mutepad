@@ -9,23 +9,17 @@ app owns the real Windows mute state.
 - **Never wrong.** The pad shows what Windows reports, including mutes from Teams, Zoom or the
   taskbar, within milliseconds. If the PC goes away it shows NO HOST; if the chosen mic is
   unplugged it shows NO MIC and names it.
-- **Live level ring** around the edge while you're live, so you can see you're being heard.
+- **Live level ring** around the edge while you're live, so you can see you're being heard, with
+  a **peak hold** tick that marks your last peak for a second, then falls back.
+- **Clip indicator:** a CLIP warning and a yellow level ring when your mic clips, held for 1.5 s.
+  It works at any Windows mic level, and it learns mics that clip below digital full scale.
+- **Themes:** Classic, Colour-blind safe (blue/orange), High contrast and Midnight.
+- **Orientation:** rotate the pad's screen in 90° steps, for mounting it on its side or upside
+  down.
 - **Tap feedback:** a flash on every touch, and a spinner if the PC hasn't answered yet.
-- **Tray settings:** which mic to control, press mode, brightness, start with Windows.
+- **Tray settings:** which mic to control, press mode, brightness (10 % steps), theme,
+  orientation, start with Windows.
 - **Update the pad from the tray.** The app bundles matching firmware and flashes it over USB.
-
-### Coming in 3.0 (in development on `feature/v3`)
-
-- **Themes:** Classic, Colour-blind safe (blue/orange), High contrast and Midnight, chosen in
-  the tray under **Pad theme**.
-- **Orientation:** rotate the pad's screen in 90° steps (**Pad orientation**), for mounting it
-  on its side or upside down.
-- **Clip indicator:** a CLIP warning and a yellow level ring when your mic clips, held for
-  1.5 s. It works at any Windows mic level, and it learns mics that clip below full scale.
-- **Peak hold:** a tick on the level ring marks your last peak for a second, then falls back.
-
-Themes, orientation and the clip indicator need protocol v3 (both the tray app and the pad on
-3.0); peak hold only needs the 3.0 pad. See `docs/protocol.md`.
 
 ## Install
 
@@ -36,7 +30,7 @@ Themes, orientation and the clip indicator need protocol v3 (both the tray app a
 3. Plug in the pad. Right-click the tray dot:
    - **Microphone**: pick the mic to control (default: the Windows default communications mic).
    - **Update pad firmware**: install the firmware bundled with this version. A new pad, or one
-     still on 1.0 firmware, needs this once.
+     on older firmware, needs this once.
 
 Tray dot colours: red muted, green live, grey pad not found, orange no microphone.
 Settings and a diagnostic log are in `%LOCALAPPDATA%\MutePad\`.
@@ -60,7 +54,7 @@ connected over USB-C.
 | `daemon/src/MutePad/` | The tray app: Core Audio (NAudio), serial, WMI port lookup |
 | `daemon/installer/` | Per-user MSI (WiX 5) |
 | `packaging/winget/` | Generates winget manifests for a release MSI |
-| `docs/protocol.md` | The serial protocol, v1 (MutePad 1.0) and v2 (2.0) |
+| `docs/protocol.md` | The serial protocol, v1 (MutePad 1.0), v2 (2.0) and v3 (3.0) |
 
 ### Firmware
 
@@ -70,7 +64,8 @@ idf.py build flash          # ESP-IDF v5.2
 ./test/host/run.ps1         # padcore unit tests (gcc)
 ```
 
-`firmware/tools/fake_host.py` stands in for the tray app to test a pad over serial.
+`firmware/tools/fake_host.py` stands in for the tray app to test a pad over serial, and
+`firmware/tools/v3_probe.py` stress-tests the v3 lines.
 
 ### Tray app
 
@@ -80,7 +75,7 @@ dotnet test tests/MutePad.Core.Tests
 dotnet publish src/MutePad -c Release -o publish
 dotnet tool restore
 dotnet wix extension add -g WixToolset.Util.wixext/5.0.2
-dotnet wix build installer/MutePad.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=2.0.0 -d ExePath=publish/MutePad.exe -o publish/MutePad.msi
+dotnet wix build installer/MutePad.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=3.0.0 -d ExePath=publish/MutePad.exe -o publish/MutePad.msi
 ```
 
 A local build bundles pad firmware only if `daemon/src/MutePad/firmware/mutepad-firmware.bin`
@@ -89,8 +84,9 @@ exists (CI puts it there).
 ## Protocol
 
 Line-based ASCII over the CH343 USB-serial at 115200 baud, readable in any serial terminal. See
-[docs/protocol.md](docs/protocol.md). A 2.0 tray app works with 1.0 firmware and the other way
-round; only the 2.0 + 2.0 pair gets the new features.
+[docs/protocol.md](docs/protocol.md). Any tray app version works with any pad firmware version
+(1.0, 2.0 or 3.0); the pair uses the lower protocol version, so the newest features need both
+sides on the same release. Peak hold is worked out on the pad, so it only needs 3.0 firmware.
 
 ## CI and releases
 
@@ -101,11 +97,11 @@ tests, build and MSI (Windows, with the firmware bundled in).
 To release, push a tag:
 
 ```powershell
-git tag -a v2.0.0 -m "MutePad 2.0.0"
-git push origin v2.0.0
+git tag -a v3.0.0 -m "MutePad 3.0.0"
+git push origin v3.0.0
 ```
 
-CI builds everything as `2.0.0` and creates a **draft** release with `MutePad-2.0.0.msi`,
-`MutePad.exe`, `mutepad-firmware-2.0.0.bin` and `SHA256SUMS.txt`. Write the notes, then publish.
-Then `packaging/winget/New-WingetManifest.ps1 -Version 2.0.0 -Msi MutePad-2.0.0.msi` writes the
+CI builds everything as `3.0.0` and creates a **draft** release with `MutePad-3.0.0.msi`,
+`MutePad.exe`, `mutepad-firmware-3.0.0.bin` and `SHA256SUMS.txt`. Write the notes, then publish.
+Then `packaging/winget/New-WingetManifest.ps1 -Version 3.0.0 -Msi MutePad-3.0.0.msi` writes the
 winget manifests for that MSI.

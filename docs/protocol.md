@@ -11,7 +11,7 @@ Two rules hold in every version:
 2. **Unknown lines are ignored** by both sides. This is what lets a newer side add messages
    without breaking an older one.
 
-Version 1 shipped in MutePad 1.0. Version 2 shipped in MutePad 2.0.
+Version 1 shipped in MutePad 1.0, version 2 in MutePad 2.0 and version 3 in MutePad 3.0.
 
 ---
 
@@ -184,7 +184,7 @@ and resets the pad. After that it runs a fresh handshake to confirm the new `fw`
 
 ---
 
-## Version 3 (MutePad 3.0, in development)
+## Version 3 (MutePad 3.0)
 
 Version 3 adds colour themes, screen rotation and a clip indicator. Everything in versions 1
 and 2 still works unchanged, and the compatibility rules are the same as for version 2: the host
